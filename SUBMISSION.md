@@ -38,7 +38,7 @@ bar, quickshell
 
 ```
 Plugin id: io.github.maq-miguel-quinteros.maq-google-drive-plugin
-Version: 1.0.0
+Version: 1.0.1
 
 A bar widget for two-way folder sync with Google Drive using rclone bisync.
 External dependency: rclone >= 1.66 on PATH. Sign-in is done through the
@@ -49,6 +49,9 @@ confirmation). No sudo, no secrets stored by the plugin, no privileged files,
 no curl/wget pipe-to-shell. Data is kept under ~/.config/maq-gdrive-sync and
 ~/.local/state/maq-gdrive-sync. MIT licensed; README documents install,
 usage, dependencies and removal.
+
+All plugin code was written with the assistance of an AI coding assistant
+(OpenCode) and reviewed/validated by the author.
 
 Submitted commit SHA: <PASTE_SHA_AFTER_PUSH>
 ```

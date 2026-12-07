@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.maq-miguel-quinteros.maq-google-drive-plugin",
   "name": "maq-google-drive-plugin",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "maq-miguel-quinteros",
   "license": "MIT",
   "description": "Two-way sync between local folders and Google Drive using rclone bisync, with browser sign-in and an Omarchy bar widget.",

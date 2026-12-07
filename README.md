@@ -4,6 +4,12 @@ Omarchy bar widget that keeps local folders and Google Drive folders in sync in
 both directions with `rclone bisync`. It handles the Google sign-in from the
 panel, so you do not need to create an rclone remote by hand.
 
+> First functional release (`v1.0.1`).
+
+![Google Drive Sync panel - no folders configured](screenshots/panel-empty.png)
+
+![Google Drive Sync panel - configured folders](screenshots/panel-configured.png)
+
 ## Requirements
 
 - Omarchy 4.5 / 4.6+ with the shell plugin system (Quickshell).
@@ -152,6 +158,12 @@ omarchy plugin remove io.github.maq-miguel-quinteros.maq-google-drive-plugin --y
 The data in `~/.config/maq-gdrive-sync` and `~/.local/state/maq-gdrive-sync` is
 kept; delete those directories if you want to start clean. Removing the plugin
 does not remove your rclone configuration or your files.
+
+## Development note
+
+All code in this plugin was written with the assistance of an AI coding
+assistant (OpenCode). The behavior, security fixes, and release were reviewed
+and validated by the author before publishing.
 
 ## License
 
