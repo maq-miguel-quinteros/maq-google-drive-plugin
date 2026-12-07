@@ -4,11 +4,14 @@ Omarchy bar widget that keeps local folders and Google Drive folders in sync in
 both directions with `rclone bisync`. It handles the Google sign-in from the
 panel, so you do not need to create an rclone remote by hand.
 
-> First functional release (`v1.0.1`).
+> First functional release (`v1.0.2`).
 
-![Google Drive Sync panel - no folders configured](screenshots/panel-empty.png)
+## Screenshots
 
-![Google Drive Sync panel - configured folders](screenshots/panel-configured.png)
+| | |
+| --- | --- |
+| ![Google Drive Sync panel](screenshots/panel-1.png) | ![Google Drive Sync panel](screenshots/panel-2.png) |
+| ![Google Drive Sync panel](screenshots/panel-3.png) | ![Google Drive Sync panel](screenshots/panel-4.png) |
 
 ## Requirements
 
