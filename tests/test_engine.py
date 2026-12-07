@@ -10,11 +10,13 @@ real Drive data. Run with:
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "gdrive_sync.py"
@@ -49,6 +51,12 @@ class EngineTest(unittest.TestCase):
         self.remote_path = "test:" + str(self.remote)
 
     # -- helpers -----------------------------------------------------------
+
+    def engine_module(self):
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        import gdrive_sync
+        return gdrive_sync
 
     def run_engine(self, *args, timeout=180):
         result = subprocess.run(
@@ -270,6 +278,43 @@ class EngineTest(unittest.TestCase):
         self.assertIn("gdrive", status["accountRemotes"])
         self.assertEqual(status["loginUrl"], "")
         self.assertFalse(link_file.exists())
+
+    def test_only_owned_login_process_is_cancelled(self):
+        engine = self.engine_module()
+        state_dir = self.tmp / "state"
+        state_dir.mkdir(parents=True, exist_ok=True)
+        unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+
+        def cleanup():
+            if unrelated.poll() is None:
+                unrelated.kill()
+            unrelated.wait()
+        self.addCleanup(cleanup)
+
+        (state_dir / "login-pid.json").write_text(
+            json.dumps({"pid": unrelated.pid, "start": engine._proc_start_time(unrelated.pid)}),
+            encoding="utf-8",
+        )
+        with mock.patch.dict(os.environ, {"MAQ_GDS_STATE_DIR": str(state_dir)}):
+            self.assertFalse(engine.stop_owned_login_pid())
+        self.assertIsNone(unrelated.poll())
+        self.assertFalse((state_dir / "login-pid.json").exists())
+
+    def test_login_link_write_is_private_and_does_not_follow_symlink(self):
+        engine = self.engine_module()
+        state_dir = self.tmp / "state"
+        state_dir.mkdir(parents=True, exist_ok=True)
+        outside = self.tmp / "outside.txt"
+        link = state_dir / "login-url.txt"
+        link.symlink_to(outside)
+
+        with mock.patch.dict(os.environ, {"MAQ_GDS_STATE_DIR": str(state_dir)}):
+            engine.write_login_url("http://127.0.0.1:53682/auth?state=probe")
+        self.assertFalse(outside.exists())
+        self.assertFalse(link.is_symlink())
+        self.assertEqual(link.read_text(encoding="utf-8").strip(), "http://127.0.0.1:53682/auth?state=probe")
+        self.assertEqual(stat.S_IMODE(link.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(state_dir.stat().st_mode), 0o700)
 
     def test_login_answers_rclone_prompts_and_exposes_link(self):
         bindir = self.tmp / "bin"

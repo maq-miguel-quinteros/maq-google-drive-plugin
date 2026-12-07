@@ -101,6 +101,10 @@ def login_url_path() -> Path:
     return state_dir() / "login-url.txt"
 
 
+def login_pid_path() -> Path:
+    return state_dir() / "login-pid.json"
+
+
 def bisync_dir() -> Path:
     return state_dir() / "bisync"
 
@@ -472,19 +476,51 @@ def rclone_path_exists(path: str) -> bool:
         return False
 
 
-def write_login_url(url: str) -> None:
+def atomic_write_private(path: Path, text: str) -> bool:
+    """Write with 0600 from creation into a private dir, replacing atomically."""
+    tmp = None
+    fd = None
     try:
-        path = login_url_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(url.strip() + "\n", encoding="utf-8")
+        directory = path.parent
+        directory.mkdir(parents=True, exist_ok=True)
+        if directory.is_symlink() or not directory.is_dir():
+            return False
+        os.chmod(directory, 0o700)
+        tmp = directory / ("%s.tmp.%d" % (path.name, os.getpid()))
+        fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            fd = None
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(str(tmp), str(path))
         os.chmod(path, 0o600)
+        return True
     except OSError:
-        pass
+        return False
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if tmp is not None:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def write_login_url(url: str) -> None:
+    atomic_write_private(login_url_path(), url.strip() + "\n")
 
 
 def read_login_url() -> str:
     try:
-        return login_url_path().read_text(encoding="utf-8").strip()
+        path = login_url_path()
+        if path.is_symlink():
+            return ""
+        return path.read_text(encoding="utf-8").strip()
     except OSError:
         return ""
 
@@ -507,45 +543,78 @@ def auth_port_busy(port: int = 53682) -> bool:
         sock.close()
 
 
-def stop_stale_rclone_auth() -> int:
-    """Kill leftover rclone OAuth servers that would block the browser login."""
-    killed = 0
+def _proc_start_time(pid: int) -> int:
     try:
-        entries = list(Path("/proc").iterdir())
-    except OSError:
+        stat = Path("/proc/%d/stat" % pid).read_text(encoding="utf-8")
+        return int(stat[stat.rfind(")") + 2:].split()[19])
+    except (OSError, ValueError, IndexError):
         return 0
-    for entry in entries:
-        if not entry.name.isdigit():
-            continue
-        try:
-            exe = os.path.realpath(str(entry / "exe"))
-            cmd = (entry / "cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
-        except OSError:
-            continue
-        # Only a real rclone executable running an OAuth config command.
-        parts = cmd.split()
-        if os.path.basename(exe).lower() != "rclone" and (not parts or os.path.basename(parts[0]).lower() != "rclone"):
-            continue
-        if len(parts) < 3 or parts[1] != "config":
-            continue
-        rest = " ".join(parts[2:])
-        if "drive" not in rest and "reconnect" not in rest:
-            continue
-        if any(word in rest for word in ("dump", "delete", "disconnect", "show", "userinfo")):
-            continue
-        pid = int(entry.name)
-        if pid == os.getpid():
-            continue
-        try:
-            os.kill(pid, signal.SIGTERM)
-            killed += 1
-        except OSError:
-            pass
-    if killed:
-        deadline = time.time() + 5
-        while auth_port_busy() and time.time() < deadline:
-            time.sleep(0.2)
-    return killed
+
+
+def _proc_is_rclone_login(pid: int) -> bool:
+    try:
+        entry = Path("/proc/%d" % pid)
+        exe = os.path.realpath(str(entry / "exe"))
+        cmd = (entry / "cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+    except OSError:
+        return False
+    parts = cmd.split()
+    if os.path.basename(exe).lower() != "rclone" and (not parts or os.path.basename(parts[0]).lower() != "rclone"):
+        return False
+    return len(parts) >= 3 and parts[1] == "config" and parts[2] in ("create", "reconnect")
+
+
+def read_login_pid() -> dict:
+    try:
+        path = login_pid_path()
+        if path.is_symlink():
+            return {}
+        value = _read_json(path, {})
+        return value if isinstance(value, dict) else {}
+    except OSError:
+        return {}
+
+
+def write_login_pid(pid: int) -> None:
+    start = 0
+    for _ in range(10):
+        start = _proc_start_time(pid)
+        if start:
+            break
+        time.sleep(0.05)
+    atomic_write_private(login_pid_path(), json.dumps({"pid": int(pid), "start": start}) + "\n")
+
+
+def clear_login_pid() -> None:
+    try:
+        login_pid_path().unlink()
+    except OSError:
+        pass
+
+
+def stop_owned_login_pid() -> bool:
+    """Cancel only the OAuth child this plugin started and can still verify."""
+    info = read_login_pid()
+    clear_login_pid()
+    try:
+        pid = int(info.get("pid") or 0)
+        start = int(info.get("start") or 0)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0 or pid == os.getpid() or start <= 0:
+        return False
+    if _proc_start_time(pid) != start or not _proc_is_rclone_login(pid):
+        return False
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        return False
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        if not _pid_alive(pid) and not auth_port_busy():
+            break
+        time.sleep(0.2)
+    return True
 
 
 def rclone_mkdir(path: str) -> bool:
@@ -1378,6 +1447,8 @@ def cmd_disconnect(_args) -> int:
     except ValueError:
         config = default_config()
     stopped = stop_running_syncs()
+    stop_owned_login_pid()
+    clear_login_pid()
 
     clean = default_config()
     clean["configured"] = False
@@ -1421,10 +1492,12 @@ def cmd_login(args) -> int:
         print(json.dumps({"ok": False, "error": "remote name is empty"}))
         return 2
 
-    stale = stop_stale_rclone_auth()
-    if stale:
-        log_line("[engine] stopped %d stale rclone auth process(es)" % stale)
+    if stop_owned_login_pid():
+        log_line("[engine] cancelled previous sign-in attempt owned by this plugin")
     clear_login_url()
+    port_busy = auth_port_busy()
+    if port_busy:
+        log_line("[engine] WARN authorization port 53682 is busy; leaving that process running")
 
     if remote in rclone_drive_remotes():
         cmd = [binary, "config", "reconnect", "%s:" % remote]
@@ -1444,6 +1517,7 @@ def cmd_login(args) -> int:
             bufsize=1,
         )
         assert proc.stdout is not None and proc.stdin is not None
+        write_login_pid(proc.pid)
         # rclone asks whether to keep its shared Google client_id and, on
         # reconnect, whether to use the browser. Without answers it reads EOF
         # and aborts before printing the authorization link.
@@ -1471,13 +1545,23 @@ def cmd_login(args) -> int:
     except OSError as error:
         print(json.dumps({"ok": False, "error": "cannot run rclone: %s" % error}))
         return 5
+    finally:
+        clear_login_pid()
 
     if code != 0:
-        error = errors[0] if errors else "rclone sign-in exited with code %s" % code
-        print(json.dumps({"ok": False, "error": error, "url": url, "exitCode": code}))
+        error = errors[0] if errors else (
+            "El puerto de autorización de rclone (53682) está ocupado por otro proceso." if port_busy
+            else "rclone sign-in exited with code %s" % code
+        )
+        print(json.dumps({
+            "ok": False, "error": error, "url": url,
+            "exitCode": code, "portBusy": port_busy,
+        }, ensure_ascii=False))
         return 5
     clear_login_url()
-    print(json.dumps({"ok": True, "remote": "%s:" % remote, "url": url}, ensure_ascii=False))
+    print(json.dumps({
+        "ok": True, "remote": "%s:" % remote, "url": url, "portBusy": port_busy,
+    }, ensure_ascii=False))
     return 0
 
 
