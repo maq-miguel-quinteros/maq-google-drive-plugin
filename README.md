@@ -168,6 +168,13 @@ All code in this plugin was written with the assistance of an AI coding
 assistant (OpenCode). The behavior, security fixes, and release were reviewed
 and validated by the author before publishing.
 
+## Support
+
+maq-google-drive-plugin is free and open source. If it is useful to you, you can
+support its development with a donation:
+
+[![Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/maq_miguel_quinteros)
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
