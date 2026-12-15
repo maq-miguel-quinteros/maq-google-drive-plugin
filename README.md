@@ -16,7 +16,9 @@ panel, so you do not need to create an rclone remote by hand.
 ## Requirements
 
 - Omarchy 4.5 / 4.6+ with the shell plugin system (Quickshell).
-- `rclone` 1.66 or newer, installed and available on `PATH`.
+- `rclone` 1.66 or newer. If it is missing, the panel offers an **Install
+  rclone** button that installs it with `pacman` (asks for your password via
+  polkit); you can also install it yourself with `sudo pacman -S rclone`.
 - Python 3 (the sync engine) and, only for running the tests, Node.js.
 - A Google account you can authorize in a browser. The plugin creates/reuses
   the `gdrive:` remote in your rclone config during sign-in.
@@ -119,6 +121,7 @@ follows the language configured in Omarchy.
 PLUGIN=~/.config/omarchy/plugins/io.github.maq-miguel-quinteros.maq-google-drive-plugin
 
 python3 "$PLUGIN/gdrive_sync.py" status
+python3 "$PLUGIN/gdrive_sync.py" install-rclone
 python3 "$PLUGIN/gdrive_sync.py" entries list
 python3 "$PLUGIN/gdrive_sync.py" entries add --local <folder> --remote gdrive:<folder>
 python3 "$PLUGIN/gdrive_sync.py" entries remove --id entry-0

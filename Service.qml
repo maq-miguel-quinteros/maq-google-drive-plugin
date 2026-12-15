@@ -186,6 +186,10 @@ Item {
     return runAction("stop", ["stop"])
   }
 
+  function installRclone() {
+    return runAction("install-rclone", ["install-rclone"])
+  }
+
   function disconnectAccount() {
     return runAction("disconnect", ["disconnect"])
   }

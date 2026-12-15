@@ -71,10 +71,12 @@ Panel {
     : syncService.lastError
   readonly property bool showError: !formVisible && !root.addOpen && (syncService.hasError || actionError !== "")
   readonly property bool loginPending: syncService.actionRunning && syncService.lastAction === "login"
+  readonly property bool installPending: syncService.actionRunning && syncService.lastAction === "install-rclone"
   readonly property string errorText: Model.isForceable(syncService.status) ? strings.t("error.tooManyDeletes") : actionError
   readonly property string statusText: strings.t("status." + syncService.phase)
   readonly property string messageText: {
     if (root.loginPending) return strings.t("loginWaiting")
+    if (root.installPending) return strings.t("rcloneInstalling")
     if (root.showError && root.errorText !== "") return root.errorText
     if (root.notice !== "") return root.notice
     if (syncService.running) return strings.t("status.syncing")
@@ -331,6 +333,9 @@ Panel {
       } else if (action === "login") {
         if (ok) root.showNotice(strings.t("loginComplete"))
         else root.showNotice(strings.t("loginFailed") + ": " + error)
+      } else if (action === "install-rclone") {
+        if (ok) root.showNotice(strings.t("rcloneInstalled"))
+        else root.showNotice(strings.t("installFailed") + ": " + error)
       }
     }
   }
@@ -503,15 +508,30 @@ Panel {
             }
           }
 
-          Text {
-            visible: !syncService.rcloneInstalled
+          Column {
+            visible: !syncService.rcloneInstalled && !root.formVisible && !root.addOpen
             width: parent.width
-            textFormat: Text.PlainText
-            text: strings.t("rcloneMissing") + "\n" + strings.t("rcloneMissingHelp")
-            color: root.urgent
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.bodySmall
-            wrapMode: Text.WordWrap
+            spacing: Style.space(6)
+
+            Text {
+              width: parent.width
+              textFormat: Text.PlainText
+              text: strings.t("rcloneMissing") + "\n" + strings.t("rcloneMissingHelp")
+              color: root.urgent
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.bodySmall
+              wrapMode: Text.WordWrap
+            }
+
+            Button {
+              width: parent.width
+              text: root.installPending ? strings.t("rcloneInstalling") : strings.t("installRclone")
+              iconText: "\u{F01B4}"
+              enabled: !syncService.actionRunning || root.installPending
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              onClicked: syncService.installRclone()
+            }
           }
 
           // ---------------------------------------------------------- setup
@@ -788,7 +808,7 @@ Panel {
 
           // ---------------------------------------------------------- login
           Column {
-            visible: !syncService.accountConnected && !root.formVisible && !root.addOpen
+            visible: !syncService.accountConnected && syncService.rcloneInstalled && !root.formVisible && !root.addOpen
             width: parent.width
             spacing: Style.space(6)
 
@@ -814,7 +834,7 @@ Panel {
 
           // ------------------------------------------------------ login link
           Column {
-            visible: syncService.loginUrl !== "" && !syncService.accountConnected && !root.formVisible && !root.addOpen
+            visible: syncService.loginUrl !== "" && !syncService.accountConnected && syncService.rcloneInstalled && !root.formVisible && !root.addOpen
             width: parent.width
             spacing: Style.space(6)
 

@@ -1139,6 +1139,55 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
 # --------------------------------------------------------------------------- commands
 
 
+def cmd_install_rclone(_args) -> int:
+    """Install rclone through pacman, asking for elevation via pkexec."""
+    if rclone_binary():
+        print(json.dumps({
+            "ok": True, "alreadyInstalled": True, "version": rclone_version(),
+        }, ensure_ascii=False))
+        return 0
+    pacman = shutil.which("pacman")
+    pkexec = shutil.which("pkexec")
+    if not pacman or not pkexec:
+        print(json.dumps({
+            "ok": False,
+            "error": "automatic install needs pacman and pkexec; install rclone manually",
+        }, ensure_ascii=False))
+        return 5
+    log_line("[engine] installing rclone via pacman")
+    try:
+        result = subprocess.run(
+            [pkexec, pacman, "-S", "--needed", "--noconfirm", "rclone"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print(json.dumps({
+            "ok": False, "error": "cannot run package install: %s" % error,
+        }, ensure_ascii=False))
+        return 5
+    if result.returncode != 0:
+        output = (result.stderr or result.stdout or "").strip()
+        tail = _trim(output.splitlines()[-1]) if output else "pacman exited with code %s" % result.returncode
+        log_line("[engine] rclone install failed: %s" % tail)
+        print(json.dumps({"ok": False, "error": tail}, ensure_ascii=False))
+        return 5
+    # Drop the cached version so status reports the fresh binary.
+    try:
+        (state_dir() / "rclone-version.txt").unlink()
+    except OSError:
+        pass
+    if not rclone_binary():
+        print(json.dumps({"ok": False, "error": "pacman finished but rclone is still not on PATH"}, ensure_ascii=False))
+        return 5
+    print(json.dumps({
+        "ok": True, "version": rclone_version(),
+    }, ensure_ascii=False))
+    return 0
+
+
 def cmd_status(_args) -> int:
     config = load_config()
     config_error = ""
@@ -1586,6 +1635,9 @@ def main(argv=None) -> int:
 
     status = sub.add_parser("status")
     status.set_defaults(func=cmd_status)
+
+    install = sub.add_parser("install-rclone")
+    install.set_defaults(func=cmd_install_rclone)
 
     config = sub.add_parser("config")
     config_sub = config.add_subparsers(dest="action", required=True)
