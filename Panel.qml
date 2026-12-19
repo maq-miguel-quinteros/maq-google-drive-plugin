@@ -115,6 +115,8 @@ Panel {
     return strings.t("lastSync") + " " + Model.relativeTime(syncService.status.state.lastSuccessAt, Date.now(), strings.t, Commons.I18n.formatNumber)
   }
   readonly property var logLines: syncService.status.logTail.slice(-7)
+  readonly property var pcEntries: (syncService.entries || []).filter(function(e) { return e.pcFolder === true })
+  readonly property var localEntries: (syncService.entries || []).filter(function(e) { return e.pcFolder !== true })
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -896,7 +898,7 @@ Panel {
             }
 
             Button {
-              visible: (syncService.entries || []).length === 0
+              visible: root.pcEntries.length === 0
               width: parent.width
               text: strings.t("selectFolder")
               iconText: "\u{F07B7}"
@@ -904,6 +906,11 @@ Panel {
               foreground: root.foreground
               fontFamily: root.fontFamily
               onClicked: syncService.pickFolder(strings.t("selectFolderTitle"))
+            }
+
+            Repeater {
+              model: root.pcEntries
+              delegate: FolderRow {}
             }
           }
 
@@ -935,110 +942,8 @@ Panel {
             }
 
             Repeater {
-              model: syncService.entries
-              delegate: RowLayout {
-                width: parent.width
-                spacing: Style.space(6)
-                required property var modelData
-
-                Column {
-                  Layout.fillWidth: true
-                  Layout.minimumWidth: Style.space(80)
-                  spacing: Style.space(2)
-
-                  Text {
-                    width: parent.width
-                    textFormat: Text.PlainText
-                    text: String(modelData.local || "")
-                    color: root.foreground
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.bodySmall
-                    elide: Text.ElideMiddle
-                    horizontalAlignment: Text.AlignLeft
-                  }
-
-                  Text {
-                    width: parent.width
-                    textFormat: Text.PlainText
-                    text: "↔  " + Model.folderFromRemote(String(modelData.remote || ""))
-                    color: root.dim
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.caption
-                    elide: Text.ElideMiddle
-                    horizontalAlignment: Text.AlignRight
-                  }
-                }
-
-                RowLayout {
-                  Layout.alignment: Qt.AlignVCenter
-                  spacing: Style.space(2)
-
-                  PanelActionButton {
-                    iconText: modelData.enabled === true ? "\u{F04DB}" : "\u{F040A}"
-                    tooltipText: modelData.enabled === true ? strings.t("stopSync") : strings.t("resumeSync")
-                    foreground: root.foreground
-                    hoverColor: root.urgent
-                    fontFamily: root.fontFamily
-                    enabled: !syncService.actionRunning && modelData.initialized === true
-                    onClicked: {
-                      if (modelData.enabled === true) syncService.setEnabled(String(modelData.id), false)
-                      else syncService.enableAndSync(String(modelData.id))
-                    }
-                  }
-
-                  PanelActionButton {
-                    iconText: "\u{F02DA}"
-                    tooltipText: modelData.initialized === true ? strings.t("resync") : strings.t("start")
-                    foreground: root.foreground
-                    fontFamily: root.fontFamily
-                    enabled: !syncService.actionRunning
-                    onClicked: {
-                      if (modelData.initialized === true) syncService.resyncEntryNow(String(modelData.id), false)
-                      else {
-                        root.pendingStartId = String(modelData.id)
-                        root.confirmStartOpen = true
-                      }
-                    }
-
-                    Rectangle {
-                      visible: modelData.initialized !== true
-                      anchors.right: parent.right
-                      anchors.bottom: parent.bottom
-                      width: Style.space(12)
-                      height: width
-                      radius: width / 2
-                      color: root.urgent
-                      Text {
-                        anchors.centerIn: parent
-                        text: "1"
-                        color: root.foreground
-                        font.family: root.fontFamily
-                        font.pixelSize: Style.font.caption
-                      }
-                    }
-                  }
-
-                  PanelActionButton {
-                    iconText: "\u{F0770}"
-                    tooltipText: strings.t("openFolder")
-                    foreground: root.foreground
-                    fontFamily: root.fontFamily
-                    onClicked: syncService.openFolderFor(String(modelData.id))
-                  }
-
-                  PanelActionButton {
-                    iconText: "\u{F0219}"
-                    tooltipText: strings.t("editFolder")
-                    foreground: root.foreground
-                    fontFamily: root.fontFamily
-                    enabled: !syncService.actionRunning
-                    onClicked: {
-                      syncService.activeEntryId = String(modelData.id)
-                      root.openForm()
-                    }
-                  }
-                }
-              }
+              model: root.localEntries
+              delegate: FolderRow {}
             }
 
             Button {
@@ -1375,6 +1280,110 @@ Panel {
           else if (root.confirmRemoveOpen) root.confirmRemove()
           else if (root.confirmDisconnectOpen) root.confirmDisconnect()
           else root.confirmForce()
+        }
+      }
+    }
+  }
+
+  component FolderRow: RowLayout {
+    required property var modelData
+    width: parent.width
+    spacing: Style.space(6)
+
+    Column {
+      Layout.fillWidth: true
+      Layout.minimumWidth: Style.space(80)
+      spacing: Style.space(2)
+
+      Text {
+        width: parent.width
+        textFormat: Text.PlainText
+        text: String(modelData.local || "")
+        color: root.foreground
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.bodySmall
+        elide: Text.ElideMiddle
+        horizontalAlignment: Text.AlignLeft
+      }
+
+      Text {
+        width: parent.width
+        textFormat: Text.PlainText
+        text: "↔  " + Model.folderFromRemote(String(modelData.remote || ""))
+        color: root.dim
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.caption
+        elide: Text.ElideMiddle
+        horizontalAlignment: Text.AlignRight
+      }
+    }
+
+    RowLayout {
+      Layout.alignment: Qt.AlignVCenter
+      spacing: Style.space(2)
+
+      PanelActionButton {
+        iconText: modelData.enabled === true ? "\u{F04DB}" : "\u{F040A}"
+        tooltipText: modelData.enabled === true ? strings.t("stopSync") : strings.t("resumeSync")
+        foreground: root.foreground
+        hoverColor: root.urgent
+        fontFamily: root.fontFamily
+        enabled: !syncService.actionRunning && modelData.initialized === true
+        onClicked: {
+          if (modelData.enabled === true) syncService.setEnabled(String(modelData.id), false)
+          else syncService.enableAndSync(String(modelData.id))
+        }
+      }
+
+      PanelActionButton {
+        iconText: "\u{F02DA}"
+        tooltipText: modelData.initialized === true ? strings.t("resync") : strings.t("start")
+        foreground: root.foreground
+        fontFamily: root.fontFamily
+        enabled: !syncService.actionRunning
+        onClicked: {
+          if (modelData.initialized === true) syncService.resyncEntryNow(String(modelData.id), false)
+          else {
+            root.pendingStartId = String(modelData.id)
+            root.confirmStartOpen = true
+          }
+        }
+
+        Rectangle {
+          visible: modelData.initialized !== true
+          anchors.right: parent.right
+          anchors.bottom: parent.bottom
+          width: Style.space(12)
+          height: width
+          radius: width / 2
+          color: root.urgent
+          Text {
+            anchors.centerIn: parent
+            text: "1"
+            color: root.foreground
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+        }
+      }
+
+      PanelActionButton {
+        iconText: "\u{F0770}"
+        tooltipText: strings.t("openFolder")
+        foreground: root.foreground
+        fontFamily: root.fontFamily
+        onClicked: syncService.openFolderFor(String(modelData.id))
+      }
+
+      PanelActionButton {
+        iconText: "\u{F0219}"
+        tooltipText: strings.t("editFolder")
+        foreground: root.foreground
+        fontFamily: root.fontFamily
+        enabled: !syncService.actionRunning
+        onClicked: {
+          syncService.activeEntryId = String(modelData.id)
+          root.openForm()
         }
       }
     }

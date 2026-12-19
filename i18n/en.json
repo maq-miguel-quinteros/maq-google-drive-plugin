@@ -80,7 +80,7 @@
   "retry": "Try again",
   "foldersTitle": "Local folders",
   "myDrive": "My Drive",
-  "myDriveHelp": "Pick a local folder and it will sync with a folder of the same name inside this computer's folder in your Google Drive. It shows up below with the usual controls.",
+  "myDriveHelp": "Pick a local folder and it will sync with a folder of the same name inside this computer's folder in your Google Drive.",
   "selectFolder": "Select folder",
   "selectFolderTitle": "Select a local folder to sync",
   "noFolders": "No folders configured yet. Add one to start syncing.",

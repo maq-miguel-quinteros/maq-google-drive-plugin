@@ -158,6 +158,7 @@ def default_entry(entry_id: str = DEFAULT_ENTRY_ID, index: int = 0) -> dict:
         "excludes": list(DEFAULT_EXCLUDES),
         "email": "",
         "remoteId": "",
+        "pcFolder": False,
     }
 
 
@@ -228,7 +229,7 @@ def validate_config(config: dict) -> dict:
             index = len(entries)
             entry_id = str(item.get("id") or ("entry-%d" % index))
             entry = default_entry(entry_id, index)
-            for key in ("local", "remote", "intervalSec", "enabled", "resyncMode", "maxDeletePercent", "excludes", "email", "remoteId"):
+            for key in ("local", "remote", "intervalSec", "enabled", "resyncMode", "maxDeletePercent", "excludes", "email", "remoteId", "pcFolder"):
                 if key in item:
                     entry[key] = item[key]
             try:
@@ -237,6 +238,7 @@ def validate_config(config: dict) -> dict:
                 entry["intervalSec"] = max(60, min(86400, int(entry["intervalSec"])))
                 entry["maxDeletePercent"] = max(0, min(100, int(entry["maxDeletePercent"])))
                 entry["enabled"] = bool(entry["enabled"])
+                entry["pcFolder"] = bool(entry.get("pcFolder"))
                 mode = str(entry["resyncMode"])
                 entry["resyncMode"] = mode if mode in RESYNC_MODES else DEFAULT_RESYNC_MODE
                 excludes = entry["excludes"]
@@ -1222,6 +1224,7 @@ def cmd_status(_args) -> int:
                 "maxDeletePercent": int(entry.get("maxDeletePercent") or DEFAULT_MAX_DELETE),
                 "excludes": list(entry.get("excludes") or DEFAULT_EXCLUDES),
                 "email": str(entry.get("email") or ""),
+                "pcFolder": bool(entry.get("pcFolder")),
                 "error": str(config_error or ""),
                 "initialized": bool(initialized),
                 "running": bool(running),
@@ -1380,7 +1383,7 @@ def pc_root_name() -> str:
     return name or "pc"
 
 
-def _entries_add(local, remote, interval, mode, max_delete, email):
+def _entries_add(local, remote, interval, mode, max_delete, email, pc_folder=False):
     config = load_config()
     try:
         config = validate_config(config)
@@ -1399,6 +1402,7 @@ def _entries_add(local, remote, interval, mode, max_delete, email):
     entry["resyncMode"] = mode or DEFAULT_RESYNC_MODE
     entry["maxDeletePercent"] = int(max_delete if max_delete is not None else DEFAULT_MAX_DELETE)
     entry["email"] = str(email or "")
+    entry["pcFolder"] = bool(pc_folder)
     resolved, new_remote, new_id, resolve_error = resolve_root_remote(entry)
     if resolved == "error":
         return 2, {"ok": False, "error": resolve_error}
@@ -1430,7 +1434,7 @@ def cmd_quick_add(args) -> int:
         print(json.dumps({"ok": False, "error": "local folder is empty"}))
         return 2
     remote = "gdrive:%s/%s" % (pc_root_name(), name)
-    code, payload = _entries_add(local, remote, None, "newer", 50, "")
+    code, payload = _entries_add(local, remote, None, "newer", 50, "", pc_folder=True)
     print(json.dumps(payload, ensure_ascii=False))
     return code
 
