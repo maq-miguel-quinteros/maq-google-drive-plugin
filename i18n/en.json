@@ -113,5 +113,6 @@
   "copyLoginLink": "Copy link",
   "loginComplete": "Signed in. Add a folder to start syncing.",
   "loginFailed": "Sign-in failed",
-  "chooseLocalFolder": "Choose the local folder"
+  "chooseLocalFolder": "Choose the local folder",
+  "syncQueued": "Queued — runs after the current sync"
 }

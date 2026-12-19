@@ -265,8 +265,12 @@ Panel {
   function globalPlayPause() {
     if (syncService.quickRunning) return
     if ((syncService.entries || []).length === 0) return
-    if (root.anyEnabled) syncService.setAllEnabled(false)
-    else syncService.enableAllAndSync()
+    if (root.anyEnabled) {
+      syncService.setAllEnabled(false)
+      syncService.clearSyncQueue()
+    } else {
+      syncService.enableAllAndSync()
+    }
   }
 
   function confirmMessage() {
@@ -487,12 +491,29 @@ Panel {
                   PanelActionButton {
                     visible: syncService.configured
                     iconText: root.anyEnabled ? "\u{F04DB}" : "\u{F040A}"
-                    tooltipText: root.anyEnabled ? strings.t("pauseAll") : strings.t("syncAll")
+                    tooltipText: (root.anyEnabled ? strings.t("pauseAll") : strings.t("syncAll")) + (syncService.syncQueueCount > 0 ? " · " + syncService.syncQueueCount : "")
                     foreground: root.foreground
                     hoverColor: root.urgent
                     fontFamily: root.fontFamily
                     enabled: !syncService.quickRunning && !root.anyPendingFirstSync
                     onClicked: root.globalPlayPause()
+
+                    Rectangle {
+                      visible: syncService.syncQueueCount > 0
+                      anchors.right: parent.right
+                      anchors.bottom: parent.bottom
+                      width: Style.space(14)
+                      height: width
+                      radius: width / 2
+                      color: root.dim
+                      Text {
+                        anchors.centerIn: parent
+                        text: String(syncService.syncQueueCount)
+                        color: root.foreground
+                        font.family: root.fontFamily
+                        font.pixelSize: Style.font.caption
+                      }
+                    }
                   }
 
                   PanelActionButton {
@@ -1373,10 +1394,10 @@ Panel {
 
       PanelActionButton {
         iconText: "\u{F02DA}"
-        tooltipText: modelData.initialized === true ? strings.t("resync") : strings.t("start")
+        tooltipText: syncService.queuedSyncIds[String(modelData.id)] ? strings.t("syncQueued") : (modelData.initialized === true ? strings.t("resync") : strings.t("start"))
         foreground: root.foreground
         fontFamily: root.fontFamily
-        enabled: !syncService.actionRunning && !syncService.quickRunning
+        enabled: !syncService.quickRunning
         onClicked: {
           if (modelData.initialized === true) syncService.resyncEntryNow(String(modelData.id), false)
           else {
@@ -1386,16 +1407,16 @@ Panel {
         }
 
         Rectangle {
-          visible: modelData.initialized !== true
+          visible: syncService.queuedSyncIds[String(modelData.id)] ? true : modelData.initialized !== true
           anchors.right: parent.right
           anchors.bottom: parent.bottom
           width: Style.space(12)
           height: width
           radius: width / 2
-          color: root.urgent
+          color: syncService.queuedSyncIds[String(modelData.id)] ? root.dim : root.urgent
           Text {
             anchors.centerIn: parent
-            text: "1"
+            text: syncService.queuedSyncIds[String(modelData.id)] ? String(syncService.queuedSyncIds[String(modelData.id)]) : "1"
             color: root.foreground
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption

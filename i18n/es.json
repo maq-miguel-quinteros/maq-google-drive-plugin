@@ -113,5 +113,6 @@
   "copyLoginLink": "Copiar enlace",
   "loginComplete": "Sesión iniciada. Añade una carpeta para empezar.",
   "loginFailed": "No se pudo iniciar sesión",
-  "chooseLocalFolder": "Elegí la carpeta local"
+  "chooseLocalFolder": "Elegí la carpeta local",
+  "syncQueued": "En cola — se ejecuta después del sync actual"
 }

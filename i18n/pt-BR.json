@@ -113,5 +113,6 @@
   "copyLoginLink": "Copiar link",
   "loginComplete": "Sessão iniciada. Adicione uma pasta para começar.",
   "loginFailed": "Não foi possível entrar",
-  "chooseLocalFolder": "Escolha a pasta local"
+  "chooseLocalFolder": "Escolha a pasta local",
+  "syncQueued": "Na fila — executa após a sincronização atual"
 }

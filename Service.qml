@@ -44,6 +44,12 @@ Item {
   readonly property bool pickingFolder: folderPicker.running
   readonly property int intervalSec: Number((root.entry && root.entry.intervalSec) || (status.config ? status.config.intervalSec || 300 : 300))
   readonly property int autoIntervalSec: Math.max(60, Number(root.status.intervalSec || 300))
+  readonly property int syncQueueCount: _syncQueue.length
+  readonly property var queuedSyncIds: {
+    var map = {}
+    for (var i = 0; i < _syncQueue.length; i++) map[_syncQueue[i].id] = i + 1
+    return map
+  }
 
   signal actionFinished(string action, bool ok, string error)
   signal statusLoaded()
@@ -80,6 +86,7 @@ Item {
   property bool _refreshQueued: false
   property bool _autoStarted: false
   property var _syncQueue: []
+  property string _activeSyncId: ""
   property bool _pendingEnableAllSync: false
   property string _pendingEnableSyncId: ""
   property bool _loginRestarting: false
@@ -121,8 +128,7 @@ Item {
   }
 
   function syncEntryNow(entryId) {
-    if (actionRunning || Model.isBusy(root.entryFor(entryId))) return
-    runAction("sync", ["sync", "--entry", String(entryId)])
+    _enqueueSync(String(entryId), "sync", false)
   }
 
   function setAllEnabled(value) {
@@ -148,33 +154,62 @@ Item {
   }
 
   function syncAllEntries() {
-    if (actionRunning || _syncQueue.length > 0) return
     var list = Model.entriesOf(status)
-    var ids = []
     for (var i = 0; i < list.length; i++) {
-      if (list[i].initialized === true) ids.push(String(list[i].id))
+      var item = list[i]
+      if (item.initialized === true) _enqueueSync(String(item.id), "sync", false)
     }
-    if (ids.length === 0) return
-    _syncQueue = ids
+  }
+
+  function _entrySyncActive(id) {
+    if (_activeSyncId !== "" && _activeSyncId === id) return true
+    var item = root.entryFor(id)
+    return item && String(item.id) === id ? item.running === true : false
+  }
+
+  function _enqueueSync(id, action, enable) {
+    if (_entrySyncActive(id)) return
+    var found = false
+    var next = []
+    for (var i = 0; i < _syncQueue.length; i++) {
+      var item = _syncQueue[i]
+      if (item.id === id) {
+        next.push({ id: id, action: action, enable: enable === true })
+        found = true
+      } else {
+        next.push(item)
+      }
+    }
+    if (!found) next.push({ id: id, action: action, enable: enable === true })
+    _syncQueue = next
     _runNextQueued()
+  }
+
+  function clearSyncQueue() {
+    _syncQueue = []
   }
 
   function _runNextQueued() {
     if (_syncQueue.length === 0 || actionProcess.running) return
-    var id = _syncQueue.shift()
-    runAction("sync", ["sync", "--entry", id])
+    var item = _syncQueue[0]
+    _syncQueue = _syncQueue.slice(1)
+    if (item.action === "resync") {
+      var args = ["resync", "--entry", item.id]
+      if (item.enable === true) args.push("--enable")
+      runAction("resync", args)
+    } else if (item.action === "force") {
+      runAction("force", ["sync", "--force", "--entry", item.id])
+    } else {
+      runAction("sync", ["sync", "--entry", item.id])
+    }
   }
 
   function resyncEntryNow(entryId, enable) {
-    if (actionRunning || Model.isBusy(root.entryFor(entryId))) return
-    var args = ["resync", "--entry", String(entryId)]
-    if (enable === true) args.push("--enable")
-    runAction("resync", args)
+    _enqueueSync(String(entryId), "resync", enable === true)
   }
 
   function forceEntryNow(entryId) {
-    if (actionRunning || Model.isBusy(root.entryFor(entryId))) return
-    runAction("force", ["sync", "--force", "--entry", String(entryId)])
+    _enqueueSync(String(entryId), "force", false)
   }
 
   function entryFor(id) {
@@ -270,6 +305,10 @@ Item {
       _actionOutput = ""
       _pendingEntryId = pendingId
     }
+    if (["sync", "resync", "force"].indexOf(String(action)) >= 0) {
+      var at = args.indexOf("--entry")
+      _activeSyncId = at >= 0 ? String(args[at + 1]) : ""
+    }
     proc.command = ["python3", enginePath].concat(args)
     proc.running = true
   }
@@ -286,6 +325,8 @@ Item {
     }
     if (quick) quickRunning = false
     else actionRunning = false
+    if (["sync", "resync", "force"].indexOf(name) >= 0) _activeSyncId = ""
+    if (name === "disconnect" && ok) _syncQueue = []
     lastAction = name
     lastActionError = ok ? "" : error
     if (name === "add") {
