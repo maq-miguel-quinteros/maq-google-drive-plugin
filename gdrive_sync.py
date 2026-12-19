@@ -28,6 +28,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 APP = "maq-gdrive-sync"
@@ -668,6 +669,97 @@ def rclone_drive_accounts(max_age: float = 5.0) -> list:
     return list(names)
 
 
+def account_email_path() -> Path:
+    return state_dir() / "account-email.json"
+
+
+def _drive_access_token(remote: str) -> str:
+    binary = rclone_binary()
+    if not binary:
+        return ""
+    try:
+        dump = subprocess.run(
+            [binary, "config", "dump"],
+            check=False, capture_output=True, text=True, timeout=30,
+        )
+        if dump.returncode != 0:
+            return ""
+        cfg = json.loads(dump.stdout).get(remote)
+        token = json.loads(str((cfg or {}).get("token") or "{}"))
+        return str(token.get("access_token") or "")
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return ""
+
+
+def _drive_about_email(access_token: str) -> str:
+    request = urllib.request.Request(
+        "https://www.googleapis.com/drive/v3/about?fields=user",
+        headers={"Authorization": "Bearer " + access_token})
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            user = json.loads(response.read().decode("utf-8")).get("user") or {}
+        return str(user.get("emailAddress") or "")
+    except urllib.error.HTTPError as error:
+        if error.code == 401:
+            raise
+        return ""
+    except (OSError, ValueError):
+        return ""
+
+
+def fetch_drive_email(remote: str) -> str:
+    """Best-effort email of the Google account behind an rclone drive remote."""
+    if not remote:
+        return ""
+    access = _drive_access_token(remote)
+    if not access:
+        return ""
+    try:
+        return _drive_about_email(access)
+    except urllib.error.HTTPError:
+        pass
+    # Expired token: any rclone call makes it refresh and persist the new one.
+    binary = rclone_binary()
+    if binary:
+        try:
+            subprocess.run(
+                [binary, "about", "%s:" % remote],
+                check=False, capture_output=True, text=True, timeout=60,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+    access = _drive_access_token(remote)
+    if not access:
+        return ""
+    try:
+        return _drive_about_email(access)
+    except urllib.error.HTTPError:
+        return ""
+
+
+def account_email(remote: str) -> str:
+    """Email for the account behind `remote`, cached for an hour."""
+    path = account_email_path()
+    cached = {}
+    try:
+        cached = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    if cached.get("remote") == remote:
+        ttl = 3600 if cached.get("email") else 300
+        if time.time() - float(cached.get("at") or 0) < ttl:
+            return str(cached.get("email") or "")
+    email = fetch_drive_email(remote)
+    try:
+        state_dir().mkdir(parents=True, exist_ok=True)
+        atomic_write_private(path, json.dumps({
+            "remote": remote, "email": email, "at": time.time(),
+        }) + "\n")
+    except OSError:
+        pass
+    return email
+
+
 def rclone_drive_remotes() -> list:
     """Remote names of type drive in rclone's config file."""
     binary = rclone_binary()
@@ -1258,6 +1350,7 @@ def cmd_status(_args) -> int:
         config_error = str(error)
 
     accounts = rclone_drive_accounts()
+    email = account_email(accounts[0]) if accounts else ""
     login_url = read_login_url()
     if accounts and login_url:
         clear_login_url()
@@ -1290,7 +1383,7 @@ def cmd_status(_args) -> int:
             "resyncMode": first["resyncMode"],
             "maxDeletePercent": first["maxDeletePercent"],
             "excludes": first["excludes"],
-            "email": str(first.get("email") or ""),
+            "email": str(first.get("email") or "") or email,
         }
         payload["initialized"] = first["initialized"]
         payload["running"] = first["running"]
@@ -1658,6 +1751,10 @@ def cmd_login(args) -> int:
         }, ensure_ascii=False))
         return 5
     clear_login_url()
+    try:
+        account_email_path().unlink()
+    except OSError:
+        pass
     print(json.dumps({
         "ok": True, "remote": "%s:" % remote, "url": url, "portBusy": port_busy,
     }, ensure_ascii=False))
