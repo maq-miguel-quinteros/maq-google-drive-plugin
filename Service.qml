@@ -41,6 +41,7 @@ Item {
   readonly property string lastError: String((root.entry && root.entry.state) ? root.entry.state.lastError || "" : "")
   readonly property string rcloneVersion: String(status.rcloneVersion || "")
   readonly property bool rcloneInstalled: status.rcloneInstalled === true
+  readonly property bool pickingFolder: folderPicker.running
   readonly property int intervalSec: Number((root.entry && root.entry.intervalSec) || (status.config ? status.config.intervalSec || 300 : 300))
   readonly property int autoIntervalSec: Math.max(60, Number(root.status.intervalSec || 300))
 

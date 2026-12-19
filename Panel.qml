@@ -405,6 +405,7 @@ Panel {
     owner: root
     bar: root.bar
     open: root.opened
+    yielding: syncService.pickingFolder
     focusTarget: panel.loadedContent
     contentWidth: panel.fittedContentWidth(Style.space(380))
     contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(600))
