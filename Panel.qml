@@ -1008,7 +1008,9 @@ Panel {
             Text {
               width: parent.width
               textFormat: Text.PlainText
-              text: [Model.progressText(syncService.status, Commons.I18n.formatNumber),
+              text: [strings.t("status." + syncService.phase),
+                     Model.progressText(syncService.status, Commons.I18n.formatNumber),
+                     Commons.I18n.formatNumber(Math.round(Math.max(0, Math.min(1, Number(syncService.status.state.progress || 0))) * 100)) + "%",
                      Model.speedText(syncService.status, Commons.I18n.formatNumber),
                      Model.etaText(syncService.status, strings.t, Commons.I18n.formatNumber)].filter(function(value) { return value !== "" }).join(" · ")
               color: root.dim
