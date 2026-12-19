@@ -17,6 +17,7 @@ Item {
   property string lastAction: ""
   property string lastActionError: ""
   property bool actionRunning: false
+  property bool quickRunning: false
   property bool panelOpen: false
 
   readonly property var entries: Model.entriesOf(status)
@@ -70,7 +71,10 @@ Item {
   property string _statusOutput: ""
   property string _actionOutput: ""
   property string _actionName: ""
+  property string _quickOutput: ""
+  property string _quickName: ""
   property string _pendingEntryId: "entry-0"
+  property string _quickPendingEntryId: "entry-0"
   property bool _refreshQueued: false
   property bool _autoStarted: false
   property var _syncQueue: []
@@ -153,7 +157,7 @@ Item {
   }
 
   function _runNextQueued() {
-    if (_syncQueue.length === 0) return
+    if (_syncQueue.length === 0 || actionProcess.running) return
     var id = _syncQueue.shift()
     runAction("sync", ["sync", "--entry", id])
   }
@@ -226,16 +230,73 @@ Item {
     Quickshell.execDetached(["xdg-open", String(item.local)])
   }
 
+  // Fast config actions run on their own process so they stay available
+  // while a long sync/resync occupies actionProcess.
+  readonly property var _quickActions: ["add", "remove", "enable", "enable-all", "settings", "save", "stop", "disconnect"]
+
   function runAction(action, args) {
-    if (actionProcess.running) return
-    _actionName = String(action)
-    lastAction = _actionName
-    _actionOutput = ""
+    var quick = _quickActions.indexOf(String(action)) >= 0
+    var proc = quick ? quickProcess : actionProcess
+    if (proc.running) return
+    var pendingId = String(args[args.length - 2] || args[1] || "entry-0")
+    lastAction = String(action)
     lastActionError = ""
-    _pendingEntryId = String(args[args.length - 2] || args[1] || "entry-0")
-    actionRunning = true
-    actionProcess.command = ["python3", enginePath].concat(args)
-    actionProcess.running = true
+    if (quick) {
+      quickRunning = true
+      _quickName = String(action)
+      _quickOutput = ""
+      _quickPendingEntryId = pendingId
+    } else {
+      actionRunning = true
+      _actionName = String(action)
+      _actionOutput = ""
+      _pendingEntryId = pendingId
+    }
+    proc.command = ["python3", enginePath].concat(args)
+    proc.running = true
+  }
+
+  function _finishAction(kind, exitCode) {
+    var quick = kind === "quick"
+    var name = quick ? _quickName : _actionName
+    var raw = String(quick ? _quickOutput : _actionOutput || "")
+    var parsed = Model.parseAction(raw)
+    var ok = exitCode === 0 && parsed.ok
+    var error = parsed.error
+    if (!ok && error === "") {
+      error = exitCode === 3 ? "resync required" : ("exit code " + exitCode)
+    }
+    if (quick) quickRunning = false
+    else actionRunning = false
+    lastAction = name
+    lastActionError = ok ? "" : error
+    if (name === "add") {
+      var list = Model.entriesOf(root.status)
+      var last = null
+      for (var i = 0; i < list.length; i++) last = list[i]
+      if (last && last.id) root.activeEntryId = String(last.id)
+    }
+    root.actionFinished(name, ok, error)
+    if (name === "enable-all" && root._pendingEnableAllSync) {
+      root._pendingEnableAllSync = false
+      if (ok) {
+        root.syncAllEntries()
+        return
+      }
+    }
+    if (name === "enable" && root._pendingEnableSyncId !== "") {
+      var queuedId = root._pendingEnableSyncId
+      root._pendingEnableSyncId = ""
+      if (ok) {
+        root.syncEntryNow(queuedId)
+        return
+      }
+    }
+    if (root._syncQueue.length > 0) {
+      root._runNextQueued()
+      return
+    }
+    root.delayedRefresh.restart()
   }
 
   Timer {
@@ -345,43 +406,18 @@ Item {
         root.loginAccount()
         return
       }
-      var raw = String(actionStdout.text || root._actionOutput || "")
-      var parsed = Model.parseAction(raw)
-      var ok = exitCode === 0 && parsed.ok
-      var error = parsed.error
-      if (!ok && error === "") {
-        error = exitCode === 3 ? "resync required" : ("exit code " + exitCode)
-      }
-      root.lastAction = root._actionName
-      root.lastActionError = ok ? "" : error
-      root.actionRunning = false
-      if (root._actionName === "add") {
-        var list = Model.entriesOf(root.status)
-        var last = null
-        for (var i = 0; i < list.length; i++) last = list[i]
-        if (last && last.id) root.activeEntryId = String(last.id)
-      }
-      root.actionFinished(root._actionName, ok, error)
-      if (root._actionName === "enable-all" && root._pendingEnableAllSync) {
-        root._pendingEnableAllSync = false
-        if (ok) {
-          root.syncAllEntries()
-          return
-        }
-      }
-      if (root._actionName === "enable" && root._pendingEnableSyncId !== "") {
-        var queuedId = root._pendingEnableSyncId
-        root._pendingEnableSyncId = ""
-        if (ok) {
-          root.syncEntryNow(queuedId)
-          return
-        }
-      }
-      if (root._syncQueue.length > 0) {
-        root._runNextQueued()
-        return
-      }
-      delayedRefresh.restart()
+      root._finishAction("main", exitCode)
+    }
+  }
+
+  Process {
+    id: quickProcess
+    running: false
+    command: []
+    stdout: StdioCollector { id: quickStdout; waitForEnd: true; onStreamFinished: root._quickOutput = text }
+    stderr: StdioCollector { id: quickStderr; waitForEnd: true }
+    onExited: function(exitCode) {
+      root._finishAction("quick", exitCode)
     }
   }
 }

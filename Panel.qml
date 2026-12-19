@@ -264,7 +264,7 @@ Panel {
   }
 
   function globalPlayPause() {
-    if (syncService.actionRunning) return
+    if (syncService.quickRunning) return
     if ((syncService.entries || []).length === 0) return
     if (root.anyEnabled) syncService.setAllEnabled(false)
     else syncService.enableAllAndSync()
@@ -480,7 +480,7 @@ Panel {
                     foreground: root.foreground
                     hoverColor: root.urgent
                     fontFamily: root.fontFamily
-                    enabled: !syncService.actionRunning && !root.anyPendingFirstSync
+                    enabled: !syncService.quickRunning && !root.anyPendingFirstSync
                     onClicked: root.globalPlayPause()
                   }
 
@@ -640,7 +640,7 @@ Panel {
                 width: parent.width
                 text: strings.t("disconnectAccount")
                 iconText: "\u{F2F5}"
-                enabled: !syncService.actionRunning
+                enabled: !syncService.quickRunning
                 foreground: root.urgent
                 fontFamily: root.fontFamily
                 onClicked: root.confirmDisconnectOpen = true
@@ -757,7 +757,7 @@ Panel {
                 Layout.fillWidth: true
                 text: strings.t("save")
                 iconText: "\u{F0193}"
-                enabled: !syncService.actionRunning
+                enabled: !syncService.quickRunning
                 foreground: root.foreground
                 fontFamily: root.fontFamily
                 onClicked: {
@@ -780,7 +780,7 @@ Panel {
               width: parent.width
               text: strings.t("removeFolder")
               iconText: "\u{F0159}"
-              enabled: !syncService.actionRunning
+              enabled: !syncService.quickRunning
               foreground: root.urgent
               fontFamily: root.fontFamily
               onClicked: {
@@ -902,7 +902,6 @@ Panel {
               width: parent.width
               text: strings.t("selectFolder")
               iconText: "\u{F07B7}"
-              enabled: !syncService.actionRunning
               foreground: root.foreground
               fontFamily: root.fontFamily
               onClicked: syncService.pickFolder(strings.t("selectFolderTitle"))
@@ -949,7 +948,7 @@ Panel {
             Button {
               width: parent.width
               text: strings.t("addFolder")
-              enabled: !syncService.actionRunning && syncService.accountConnected
+              enabled: !syncService.quickRunning && syncService.accountConnected
               foreground: root.foreground
               fontFamily: root.fontFamily
               onClicked: root.openAddForm()
@@ -1094,7 +1093,7 @@ Panel {
             visible: root.showError && syncService.initialized && syncService.canForce
             text: strings.t("force")
             iconText: "\u{F01B4}"
-            enabled: !syncService.actionRunning
+            enabled: !syncService.actionRunning && !syncService.quickRunning
             foreground: root.urgent
             fontFamily: root.fontFamily
             onClicked: root.confirmForceOpen = true
@@ -1218,7 +1217,7 @@ Panel {
                 Layout.fillWidth: true
                 text: strings.t("save")
                 iconText: "\u{F0193}"
-                enabled: !syncService.actionRunning
+                enabled: !syncService.quickRunning
                 foreground: root.foreground
                 fontFamily: root.fontFamily
                 onClicked: root.saveAdd()
@@ -1328,7 +1327,7 @@ Panel {
         foreground: root.foreground
         hoverColor: root.urgent
         fontFamily: root.fontFamily
-        enabled: !syncService.actionRunning && modelData.initialized === true
+        enabled: !syncService.quickRunning && modelData.initialized === true
         onClicked: {
           if (modelData.enabled === true) syncService.setEnabled(String(modelData.id), false)
           else syncService.enableAndSync(String(modelData.id))
@@ -1340,7 +1339,7 @@ Panel {
         tooltipText: modelData.initialized === true ? strings.t("resync") : strings.t("start")
         foreground: root.foreground
         fontFamily: root.fontFamily
-        enabled: !syncService.actionRunning
+        enabled: !syncService.actionRunning && !syncService.quickRunning
         onClicked: {
           if (modelData.initialized === true) syncService.resyncEntryNow(String(modelData.id), false)
           else {
@@ -1380,7 +1379,7 @@ Panel {
         tooltipText: strings.t("editFolder")
         foreground: root.foreground
         fontFamily: root.fontFamily
-        enabled: !syncService.actionRunning
+        enabled: !syncService.quickRunning
         onClicked: {
           syncService.activeEntryId = String(modelData.id)
           root.openForm()
