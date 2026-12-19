@@ -788,6 +788,23 @@ def resolve_root_remote(entry: dict, create: bool = True) -> tuple:
     return "resolved", target, remote_id, ""
 
 
+def _drive_root_excludes(config: dict, own_id: str) -> list:
+    """Remote folders owned by other entries must not be mirrored too."""
+    patterns = []
+    for item in config.get("entries") or []:
+        if str(item.get("id")) == str(own_id) or item.get("driveRoot"):
+            continue
+        remote = str(item.get("remote") or "")
+        if not remote.startswith("gdrive:"):
+            continue
+        path = remote.split(":", 1)[1].strip().strip("/")
+        if not path:
+            continue
+        patterns.append("/" + path)
+        patterns.append("/" + path + "/**")
+    return patterns
+
+
 def save_resolved_remote(entry_id: str, remote: str, remote_id: str) -> None:
     try:
         config = load_config()
@@ -845,7 +862,7 @@ def build_command(entry: dict, resync: bool, force: bool, dry_run: bool, mode: s
     for pattern in entry.get("excludes") or []:
         cmd += ["--exclude", pattern]
     if entry.get("driveRoot"):
-        cmd += ["--exclude", "/%s/**" % pc_root_name()]
+        cmd += ["--exclude", "/%s" % pc_root_name(), "--exclude", "/%s/**" % pc_root_name()]
     if dry_run:
         cmd.append("--dry-run")
     return cmd
@@ -976,7 +993,11 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
         lock.release()
         return 2, {"ok": False, "error": "cannot create local folder: %s" % error}
 
-    cmd = build_command(entry, resync, force, dry_run, mode)
+    cmd_entry = entry
+    if entry.get("driveRoot"):
+        cmd_entry = dict(entry)
+        cmd_entry["excludes"] = list(entry.get("excludes") or []) + _drive_root_excludes(config, entry_id)
+    cmd = build_command(cmd_entry, resync, force, dry_run, mode)
     log_line("[engine] %s" % ("resync" if resync else "sync") + (" (dry run)" if dry_run else ""))
     log_line("[engine] %s" % " ".join(cmd))
 
