@@ -871,7 +871,7 @@ Panel {
 
           // ------------------------------------------------------- my drive
           Column {
-            visible: syncService.accountConnected && (syncService.entries || []).length === 0 && !root.formVisible && !root.addOpen
+            visible: syncService.accountConnected && !root.formVisible && !root.addOpen
             width: parent.width
             spacing: Style.space(6)
 
@@ -896,6 +896,7 @@ Panel {
             }
 
             Button {
+              visible: (syncService.entries || []).length === 0
               width: parent.width
               text: strings.t("selectFolder")
               iconText: "\u{F07B7}"
