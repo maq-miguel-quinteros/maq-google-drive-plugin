@@ -18,3 +18,9 @@
   (`**/transcripciones/**`), extensiones (`*.flac`) y dotfiles (`.*`,
   riesgoso: es simétrico e invisible para bisync). Al cambiar excludes hay
   que marcar la entrada como `resync-needed`.
+- Botón "Verificar integridad" por carpeta: correr `rclone check <local>
+  <remote> --checksum` una sola vez bajo demanda (por ejemplo tras una
+  migración por pendrive o si se sospecha corrupción). NO activar
+  `--checksum` en el bisync de rutina: hashea todo el árbol local en cada
+  sync y con el intervalo corto es costo permanente innecesario. Mismo
+  patrón de acción que sync/force (proceso en actionProcess).
