@@ -112,5 +112,6 @@
   "loginLinkHelp": "Se o navegador não abriu, pressione Copiar link e cole no seu navegador:",
   "copyLoginLink": "Copiar link",
   "loginComplete": "Sessão iniciada. Adicione uma pasta para começar.",
-  "loginFailed": "Não foi possível entrar"
+  "loginFailed": "Não foi possível entrar",
+  "chooseLocalFolder": "Escolha a pasta local"
 }

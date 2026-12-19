@@ -312,6 +312,17 @@ Panel {
     function onStatusLoaded() {
       root.statusReady = true
     }
+    function onFolderPicked(target, path) {
+      if (target === "add") {
+        root.draftAddLocal = String(path)
+        var parts = String(path).replace(/\/+$/, "").split("/")
+        root.draftAddRemote = parts[parts.length - 1] || ""
+        root.formError = ""
+        root.addOpen = true
+      } else if (target === "edit") {
+        root.draftLocal = String(path)
+      }
+    }
     function onActionFinished(action, ok, error) {
       if (action === "save" || action === "settings") {
         if (ok) {
@@ -656,16 +667,29 @@ Panel {
               font.pixelSize: Style.font.caption
             }
 
-            TextField {
-              id: localField
+            RowLayout {
               visible: root.formMode === "folder"
               width: parent.width
-              text: root.draftLocal
-              placeholderText: strings.t("localHint")
-              foreground: root.foreground
-              onTextChanged: if (text !== root.draftLocal) root.draftLocal = text
-              onAccepted: root.saveForm()
-              Keys.onEscapePressed: root.closeForm()
+              spacing: Style.space(4)
+
+              TextField {
+                id: localField
+                Layout.fillWidth: true
+                text: root.draftLocal
+                placeholderText: strings.t("localHint")
+                foreground: root.foreground
+                onTextChanged: if (text !== root.draftLocal) root.draftLocal = text
+                onAccepted: root.saveForm()
+                Keys.onEscapePressed: root.closeForm()
+              }
+
+              PanelActionButton {
+                iconText: "\u{F07B7}"
+                tooltipText: strings.t("chooseLocalFolder")
+                foreground: root.foreground
+                fontFamily: root.fontFamily
+                onClicked: syncService.pickFolderForEdit(strings.t("chooseLocalFolder"))
+              }
             }
 
             Text {
@@ -950,7 +974,7 @@ Panel {
               enabled: !syncService.quickRunning && syncService.accountConnected
               foreground: root.foreground
               fontFamily: root.fontFamily
-              onClicked: root.openAddForm()
+              onClicked: syncService.pickFolderForAdd(strings.t("chooseLocalFolder"))
             }
           }
 
@@ -1132,15 +1156,28 @@ Panel {
               font.pixelSize: Style.font.caption
             }
 
-            TextField {
-              id: addLocalField
+            RowLayout {
               width: parent.width
-              text: root.draftAddLocal
-              placeholderText: strings.t("localHint")
-              foreground: root.foreground
-              onTextChanged: root.draftAddLocal = text
-              onAccepted: root.saveAdd()
-              Keys.onEscapePressed: root.closeAddForm()
+              spacing: Style.space(4)
+
+              TextField {
+                id: addLocalField
+                Layout.fillWidth: true
+                text: root.draftAddLocal
+                placeholderText: strings.t("localHint")
+                foreground: root.foreground
+                onTextChanged: root.draftAddLocal = text
+                onAccepted: root.saveAdd()
+                Keys.onEscapePressed: root.closeAddForm()
+              }
+
+              PanelActionButton {
+                iconText: "\u{F07B7}"
+                tooltipText: strings.t("chooseLocalFolder")
+                foreground: root.foreground
+                fontFamily: root.fontFamily
+                onClicked: syncService.pickFolderForAdd(strings.t("chooseLocalFolder"))
+              }
             }
 
             Text {

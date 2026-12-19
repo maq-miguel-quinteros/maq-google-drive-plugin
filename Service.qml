@@ -46,6 +46,7 @@ Item {
 
   signal actionFinished(string action, bool ok, string error)
   signal statusLoaded()
+  signal folderPicked(string target, string path)
 
   readonly property var config: {
     var entry = root.entry
@@ -81,6 +82,7 @@ Item {
   property bool _pendingEnableAllSync: false
   property string _pendingEnableSyncId: ""
   property bool _loginRestarting: false
+  property string _pickTarget: "drive"
 
   function refresh() {
     if (statusProcess.running) {
@@ -214,6 +216,21 @@ Item {
   }
 
   function pickFolder(title) {
+    _pickTarget = "drive"
+    _startPicker(title)
+  }
+
+  function pickFolderForAdd(title) {
+    _pickTarget = "add"
+    _startPicker(title)
+  }
+
+  function pickFolderForEdit(title) {
+    _pickTarget = "edit"
+    _startPicker(title)
+  }
+
+  function _startPicker(title) {
     if (folderPicker.running) return
     folderPicker.command = ["omarchy", "file", "select", "--title", String(title || "Select folder"), "--directory"]
     folderPicker.running = true
@@ -372,7 +389,13 @@ Item {
         if (line !== "") { path = line; break }
       }
       if (exitCode !== 0 || path === "" || path.charAt(0) !== "/") return
-      runAction("add", ["entries", "quick-add", "--local", path])
+      if (root._pickTarget === "drive") {
+        runAction("add", ["entries", "quick-add", "--local", path])
+      } else {
+        var target = root._pickTarget
+        root._pickTarget = "drive"
+        root.folderPicked(target, path)
+      }
     }
   }
 

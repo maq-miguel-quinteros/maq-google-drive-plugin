@@ -112,5 +112,6 @@
   "loginLinkHelp": "If the browser did not open, press Copy link and paste it into your browser:",
   "copyLoginLink": "Copy link",
   "loginComplete": "Signed in. Add a folder to start syncing.",
-  "loginFailed": "Sign-in failed"
+  "loginFailed": "Sign-in failed",
+  "chooseLocalFolder": "Choose the local folder"
 }
