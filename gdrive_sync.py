@@ -827,6 +827,7 @@ def build_command(entry: dict, resync: bool, force: bool, dry_run: bool, mode: s
         "--checkers",
         "8",
         "--drive-use-trash=true",
+        "--drive-skip-gdocs",
         "--conflict-resolve",
         "none",
         "--conflict-loser",

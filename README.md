@@ -97,6 +97,13 @@ deleted.
   overwritten.
 - Common temporary files are excluded (`.DS_Store`, `Thumbs.db`, `*.tmp`,
   `*.partial`, LibreOffice/Office locks).
+- Native Google Docs/Sheets/Slides are skipped (`--drive-skip-gdocs`): they
+  cannot be edited locally, and touching their exported copies could delete
+  the original in Drive. Open them in the browser instead.
+  **Migration note:** if a folder synced before this change contains exported
+  copies (`.docx`/`.xlsx`/`.pptx` produced from Google-native files), delete
+  those local copies and run a resync; otherwise bisync would upload them as
+  new plain files next to the originals.
 - A global lock at `~/.local/state/maq-gdrive-sync/sync.lock` prevents two
   bisync runs on the same folders at the same time. Do not run another tool
   against the same folders at the same time.
