@@ -80,7 +80,7 @@
   "retry": "Tentar novamente",
   "foldersTitle": "Pastas locais",
   "myDrive": "Meu Drive",
-  "myDriveHelp": "Escolha uma pasta local e ela será sincronizada com uma pasta de mesmo nome no seu Google Drive. Ela aparece abaixo com os controles habituais.",
+  "myDriveHelp": "Escolha uma pasta local e ela será sincronizada com uma pasta de mesmo nome dentro da pasta deste computador no seu Google Drive. Ela aparece abaixo com os controles habituais.",
   "selectFolder": "Selecionar pasta",
   "selectFolderTitle": "Escolha uma pasta local para sincronizar",
   "noFolders": "Nenhuma pasta configurada. Adicione uma para começar a sincronizar.",

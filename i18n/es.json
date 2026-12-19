@@ -80,7 +80,7 @@
   "retry": "Reintentar",
   "foldersTitle": "Carpetas locales",
   "myDrive": "Mi unidad",
-  "myDriveHelp": "Elegí una carpeta local y se sincronizará con una carpeta del mismo nombre en tu Google Drive. Aparece abajo con los controles habituales.",
+  "myDriveHelp": "Elegí una carpeta local y se sincronizará con una carpeta del mismo nombre dentro de la carpeta de esta computadora en tu Google Drive. Aparece abajo con los controles habituales.",
   "selectFolder": "Seleccionar carpeta",
   "selectFolderTitle": "Elegí una carpeta local para sincronizar",
   "noFolders": "No hay carpetas configuradas. Añade una para empezar a sincronizar.",

@@ -1374,31 +1374,34 @@ def cmd_config_set(args) -> int:
     return 0
 
 
-def cmd_entries_add(args) -> int:
+def pc_root_name() -> str:
+    """Folder in My Drive that groups everything synced from this computer."""
+    name = socket.gethostname().strip()
+    return name or "pc"
+
+
+def _entries_add(local, remote, interval, mode, max_delete, email):
     config = load_config()
     try:
         config = validate_config(config)
     except ValueError as error:
-        print(json.dumps({"ok": False, "error": str(error)}))
-        return 2
+        return 2, {"ok": False, "error": str(error)}
     entries = [dict(item) for item in (config.get("entries") or [])]
     numbers = [int(str(item.get("id") or "0").split("-")[-1]) for item in entries if str(item.get("id") or "").startswith("entry-")]
     new_id = "entry-%d" % (max(numbers) + 1 if numbers else 0)
     entry = default_entry(new_id)
     try:
-        entry["local"] = _normalize_local(args.local)
-        entry["remote"] = _normalize_remote(args.remote)
+        entry["local"] = _normalize_local(local)
+        entry["remote"] = _normalize_remote(remote)
     except (ValueError, TypeError) as error:
-        print(json.dumps({"ok": False, "error": str(error)}))
-        return 2
-    entry["intervalSec"] = int(args.interval if args.interval is not None else (config.get("intervalSec") or DEFAULT_INTERVAL * 60))
-    entry["resyncMode"] = args.mode or DEFAULT_RESYNC_MODE
-    entry["maxDeletePercent"] = int(args.max_delete if args.max_delete is not None else DEFAULT_MAX_DELETE)
-    entry["email"] = str(args.email or "")
+        return 2, {"ok": False, "error": str(error)}
+    entry["intervalSec"] = int(interval if interval is not None else (config.get("intervalSec") or DEFAULT_INTERVAL * 60))
+    entry["resyncMode"] = mode or DEFAULT_RESYNC_MODE
+    entry["maxDeletePercent"] = int(max_delete if max_delete is not None else DEFAULT_MAX_DELETE)
+    entry["email"] = str(email or "")
     resolved, new_remote, new_id, resolve_error = resolve_root_remote(entry)
     if resolved == "error":
-        print(json.dumps({"ok": False, "error": resolve_error}))
-        return 2
+        return 2, {"ok": False, "error": resolve_error}
     if resolved == "resolved":
         entry["remote"] = new_remote
         entry["remoteId"] = new_id
@@ -1407,8 +1410,29 @@ def cmd_entries_add(args) -> int:
     clean = validate_config(config)
     clean["configured"] = True
     save_config(clean)
-    print(json.dumps({"ok": True, "entries": clean.get("entries") or []}, ensure_ascii=False))
-    return 0
+    return 0, {"ok": True, "entries": clean.get("entries") or []}
+
+
+def cmd_entries_add(args) -> int:
+    code, payload = _entries_add(
+        args.local, args.remote, args.interval, args.mode,
+        args.max_delete, args.email,
+    )
+    print(json.dumps(payload, ensure_ascii=False))
+    return code
+
+
+def cmd_quick_add(args) -> int:
+    """Add a local folder synced under this computer's folder in My Drive."""
+    local = str(getattr(args, "local", "") or "").strip()
+    name = Path(local.rstrip("/")).name
+    if not name:
+        print(json.dumps({"ok": False, "error": "local folder is empty"}))
+        return 2
+    remote = "gdrive:%s/%s" % (pc_root_name(), name)
+    code, payload = _entries_add(local, remote, None, "newer", 50, "")
+    print(json.dumps(payload, ensure_ascii=False))
+    return code
 
 
 def cmd_entries_set_all(args) -> int:
@@ -1663,6 +1687,9 @@ def main(argv=None) -> int:
     add_parser.add_argument("--max-delete", type=int, dest="max_delete")
     add_parser.add_argument("--email")
     add_parser.set_defaults(func=cmd_entries_add)
+    quick_add = entries_sub.add_parser("quick-add")
+    quick_add.add_argument("--local", required=True)
+    quick_add.set_defaults(func=cmd_quick_add)
     remove_parser = entries_sub.add_parser("remove")
     remove_parser.add_argument("--id", required=True)
     remove_parser.set_defaults(func=cmd_entries_remove)

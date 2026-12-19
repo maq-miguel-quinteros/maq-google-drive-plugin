@@ -311,15 +311,7 @@ Item {
         if (line !== "") { path = line; break }
       }
       if (exitCode !== 0 || path === "" || path.charAt(0) !== "/") return
-      var name = path.replace(/\/+$/, "").split("/").pop()
-      if (name === "") return
-      runAction("add", [
-        "entries", "add",
-        "--local", path,
-        "--remote", "gdrive:" + name,
-        "--mode", "newer",
-        "--max-delete", "50"
-      ])
+      runAction("add", ["entries", "quick-add", "--local", path])
     }
   }
 
