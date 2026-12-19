@@ -103,8 +103,7 @@ Panel {
   readonly property string detailText: {
     if (!syncService.configured) return ""
     var email = String(syncService.config.email || "")
-    if (email !== "") return email
-    return String(syncService.config.local || "") + "  ↔  " + Model.folderFromRemote(syncService.config.remote)
+    return email
   }
   readonly property string tooltipText: {
     if (!syncService.configured) return strings.t("status.notConfigured")
@@ -933,6 +932,7 @@ Panel {
             }
 
             Text {
+              visible: root.driveEntries.length === 0
               width: parent.width
               textFormat: Text.PlainText
               text: strings.t("myDriveHelp")
