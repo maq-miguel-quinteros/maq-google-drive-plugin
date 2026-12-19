@@ -115,8 +115,8 @@ Panel {
     return strings.t("lastSync") + " " + Model.relativeTime(syncService.status.state.lastSuccessAt, Date.now(), strings.t, Commons.I18n.formatNumber)
   }
   readonly property var logLines: syncService.status.logTail.slice(-7)
-  readonly property var pcEntries: (syncService.entries || []).filter(function(e) { return e.pcFolder === true })
-  readonly property var localEntries: (syncService.entries || []).filter(function(e) { return e.pcFolder !== true })
+  readonly property var driveEntries: (syncService.entries || []).filter(function(e) { return e.driveRoot === true })
+  readonly property var localEntries: (syncService.entries || []).filter(function(e) { return e.driveRoot !== true })
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -898,7 +898,7 @@ Panel {
             }
 
             Button {
-              visible: root.pcEntries.length === 0
+              visible: root.driveEntries.length === 0
               width: parent.width
               text: strings.t("selectFolder")
               iconText: "\u{F07B7}"
@@ -909,7 +909,7 @@ Panel {
             }
 
             Repeater {
-              model: root.pcEntries
+              model: root.driveEntries
               delegate: FolderRow {}
             }
           }

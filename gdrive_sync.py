@@ -158,7 +158,7 @@ def default_entry(entry_id: str = DEFAULT_ENTRY_ID, index: int = 0) -> dict:
         "excludes": list(DEFAULT_EXCLUDES),
         "email": "",
         "remoteId": "",
-        "pcFolder": False,
+        "driveRoot": False,
     }
 
 
@@ -229,7 +229,7 @@ def validate_config(config: dict) -> dict:
             index = len(entries)
             entry_id = str(item.get("id") or ("entry-%d" % index))
             entry = default_entry(entry_id, index)
-            for key in ("local", "remote", "intervalSec", "enabled", "resyncMode", "maxDeletePercent", "excludes", "email", "remoteId", "pcFolder"):
+            for key in ("local", "remote", "intervalSec", "enabled", "resyncMode", "maxDeletePercent", "excludes", "email", "remoteId", "driveRoot"):
                 if key in item:
                     entry[key] = item[key]
             try:
@@ -238,7 +238,7 @@ def validate_config(config: dict) -> dict:
                 entry["intervalSec"] = max(60, min(86400, int(entry["intervalSec"])))
                 entry["maxDeletePercent"] = max(0, min(100, int(entry["maxDeletePercent"])))
                 entry["enabled"] = bool(entry["enabled"])
-                entry["pcFolder"] = bool(entry.get("pcFolder"))
+                entry["driveRoot"] = bool(entry.get("driveRoot"))
                 mode = str(entry["resyncMode"])
                 entry["resyncMode"] = mode if mode in RESYNC_MODES else DEFAULT_RESYNC_MODE
                 excludes = entry["excludes"]
@@ -753,7 +753,7 @@ def resolve_root_remote(entry: dict, create: bool = True) -> tuple:
     "unchanged", "resolved" or "error".
     """
     remote = str(entry.get("remote") or "")
-    if not _remote_is_root(remote):
+    if entry.get("driveRoot") or not _remote_is_root(remote):
         return "unchanged", remote, str(entry.get("remoteId") or ""), ""
     name = Path(str(entry.get("local") or "")).name.strip()
     if not name:
@@ -844,6 +844,8 @@ def build_command(entry: dict, resync: bool, force: bool, dry_run: bool, mode: s
         cmd += ["--max-delete", str(max_delete)]
     for pattern in entry.get("excludes") or []:
         cmd += ["--exclude", pattern]
+    if entry.get("driveRoot"):
+        cmd += ["--exclude", "/%s/**" % pc_root_name()]
     if dry_run:
         cmd.append("--dry-run")
     return cmd
@@ -948,7 +950,7 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
             save_resolved_remote(entry_id, new_remote, new_id)
 
     remote_target = str(entry.get("remote") or "")
-    if not dry_run and remote_target and not rclone_path_exists(remote_target):
+    if not dry_run and remote_target and not _remote_is_root(remote_target) and not rclone_path_exists(remote_target):
         if not rclone_mkdir(remote_target):
             lock.release()
             return 5, {"ok": False, "error": "cannot create remote folder: %s" % remote_target}
@@ -1224,7 +1226,7 @@ def cmd_status(_args) -> int:
                 "maxDeletePercent": int(entry.get("maxDeletePercent") or DEFAULT_MAX_DELETE),
                 "excludes": list(entry.get("excludes") or DEFAULT_EXCLUDES),
                 "email": str(entry.get("email") or ""),
-                "pcFolder": bool(entry.get("pcFolder")),
+                "driveRoot": bool(entry.get("driveRoot")),
                 "error": str(config_error or ""),
                 "initialized": bool(initialized),
                 "running": bool(running),
@@ -1383,7 +1385,7 @@ def pc_root_name() -> str:
     return name or "pc"
 
 
-def _entries_add(local, remote, interval, mode, max_delete, email, pc_folder=False):
+def _entries_add(local, remote, interval, mode, max_delete, email, drive_root=False):
     config = load_config()
     try:
         config = validate_config(config)
@@ -1402,7 +1404,7 @@ def _entries_add(local, remote, interval, mode, max_delete, email, pc_folder=Fal
     entry["resyncMode"] = mode or DEFAULT_RESYNC_MODE
     entry["maxDeletePercent"] = int(max_delete if max_delete is not None else DEFAULT_MAX_DELETE)
     entry["email"] = str(email or "")
-    entry["pcFolder"] = bool(pc_folder)
+    entry["driveRoot"] = bool(drive_root)
     resolved, new_remote, new_id, resolve_error = resolve_root_remote(entry)
     if resolved == "error":
         return 2, {"ok": False, "error": resolve_error}
@@ -1427,14 +1429,12 @@ def cmd_entries_add(args) -> int:
 
 
 def cmd_quick_add(args) -> int:
-    """Add a local folder synced under this computer's folder in My Drive."""
+    """Mirror all of My Drive into a local folder, both ways."""
     local = str(getattr(args, "local", "") or "").strip()
-    name = Path(local.rstrip("/")).name
-    if not name:
+    if not local:
         print(json.dumps({"ok": False, "error": "local folder is empty"}))
         return 2
-    remote = "gdrive:%s/%s" % (pc_root_name(), name)
-    code, payload = _entries_add(local, remote, None, "newer", 50, "", pc_folder=True)
+    code, payload = _entries_add(local, "gdrive:", None, "newer", 50, "", drive_root=True)
     print(json.dumps(payload, ensure_ascii=False))
     return code
 

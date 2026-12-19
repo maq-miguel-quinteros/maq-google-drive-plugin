@@ -99,7 +99,7 @@ function parseStatus(raw) {
         maxDeletePercent: Number(entry.maxDeletePercent == null ? 50 : entry.maxDeletePercent),
         excludes: Array.isArray(entry.excludes) ? entry.excludes : [],
         email: String(entry.email || ""),
-        pcFolder: entry.pcFolder === true,
+        driveRoot: entry.driveRoot === true,
         initialized: entry.initialized === true,
         running: entry.running === true,
         nextRunAt: Number(entry.nextRunAt || 0),
