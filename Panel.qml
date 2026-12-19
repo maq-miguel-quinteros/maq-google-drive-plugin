@@ -869,7 +869,44 @@ Panel {
             }
           }
 
-          // ---------------------------------------------------- folders
+          // ------------------------------------------------------- my drive
+          Column {
+            visible: syncService.accountConnected && (syncService.entries || []).length === 0 && !root.formVisible && !root.addOpen
+            width: parent.width
+            spacing: Style.space(6)
+
+            Text {
+              width: parent.width
+              textFormat: Text.PlainText
+              text: strings.t("myDrive")
+              color: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+              font.bold: true
+            }
+
+            Text {
+              width: parent.width
+              textFormat: Text.PlainText
+              text: strings.t("myDriveHelp")
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.bodySmall
+              wrapMode: Text.WordWrap
+            }
+
+            Button {
+              width: parent.width
+              text: strings.t("selectFolder")
+              iconText: "\u{F07B7}"
+              enabled: !syncService.actionRunning
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              onClicked: syncService.pickFolder(strings.t("selectFolderTitle"))
+            }
+          }
+
+          // ------------------------------------------------------ folders
           Column {
             visible: syncService.accountConnected && !root.formVisible && !root.addOpen
             width: parent.width

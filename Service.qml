@@ -209,6 +209,12 @@ Item {
     if (root.loginUrl !== "") Quickshell.execDetached(["wl-copy", root.loginUrl])
   }
 
+  function pickFolder(title) {
+    if (folderPicker.running) return
+    folderPicker.command = ["omarchy", "file", "select", "--title", String(title || "Select folder"), "--directory"]
+    folderPicker.running = true
+  }
+
   function openFolder() {
     if (root.entry === null || String(root.entry.local || "") === "") return
     Quickshell.execDetached(["xdg-open", String(root.entry.local)])
@@ -290,6 +296,32 @@ Item {
   onAutoEnabledChanged: if (!autoEnabled) root._autoStarted = false
 
   Component.onCompleted: refresh()
+
+  Process {
+    id: folderPicker
+    running: false
+    command: []
+    stdout: StdioCollector { id: pickerStdout; waitForEnd: true }
+    stderr: StdioCollector { id: pickerStderr; waitForEnd: true }
+    onExited: function(exitCode) {
+      var path = ""
+      var lines = String(pickerStdout.text || "").split("\n")
+      for (var i = lines.length - 1; i >= 0; i--) {
+        var line = lines[i].trim()
+        if (line !== "") { path = line; break }
+      }
+      if (exitCode !== 0 || path === "" || path.charAt(0) !== "/") return
+      var name = path.replace(/\/+$/, "").split("/").pop()
+      if (name === "") return
+      runAction("add", [
+        "entries", "add",
+        "--local", path,
+        "--remote", "gdrive:" + name,
+        "--mode", "newer",
+        "--max-delete", "50"
+      ])
+    }
+  }
 
   Process {
     id: statusProcess
