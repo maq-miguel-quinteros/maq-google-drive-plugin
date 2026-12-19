@@ -1000,6 +1000,42 @@ Panel {
             }
           }
 
+          Column {
+            visible: syncService.configured && !root.formVisible && !root.addOpen && syncService.running
+            width: parent.width
+            spacing: Style.space(6)
+
+            Text {
+              width: parent.width
+              textFormat: Text.PlainText
+              text: [Model.progressText(syncService.status, Commons.I18n.formatNumber),
+                     Model.speedText(syncService.status, Commons.I18n.formatNumber),
+                     Model.etaText(syncService.status, strings.t, Commons.I18n.formatNumber)].filter(function(value) { return value !== "" }).join(" · ")
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.bodySmall
+              elide: Text.ElideRight
+            }
+
+            Rectangle {
+              width: parent.width
+              height: Math.max(Style.space(4), Math.round(Style.spacing.controlHeight * 0.14))
+              radius: height / 2
+              color: Qt.alpha(root.foreground, 0.15)
+
+              Rectangle {
+                width: Math.max(parent.height, parent.width * Math.max(0, Math.min(1, Number(syncService.status.state.progress || 0))))
+                height: parent.height
+                radius: height / 2
+                color: root.foreground
+
+                Behavior on width {
+                  NumberAnimation { duration: Style.duration(160); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut }
+                }
+              }
+            }
+          }
+
           // -------------------------------------------------------- activity
           Column {
             visible: syncService.configured && !root.formVisible && !root.addOpen
@@ -1096,42 +1132,6 @@ Panel {
             font.family: root.fontFamily
             font.pixelSize: Style.font.bodySmall
             wrapMode: Text.WordWrap
-          }
-
-          Column {
-            visible: syncService.configured && !root.formVisible && !root.addOpen && syncService.running
-            width: parent.width
-            spacing: Style.space(6)
-
-            Text {
-              width: parent.width
-              textFormat: Text.PlainText
-              text: [Model.progressText(syncService.status, Commons.I18n.formatNumber),
-                     Model.speedText(syncService.status, Commons.I18n.formatNumber),
-                     Model.etaText(syncService.status, strings.t, Commons.I18n.formatNumber)].filter(function(value) { return value !== "" }).join(" · ")
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.bodySmall
-              elide: Text.ElideRight
-            }
-
-            Rectangle {
-              width: parent.width
-              height: Math.max(Style.space(4), Math.round(Style.spacing.controlHeight * 0.14))
-              radius: height / 2
-              color: Qt.alpha(root.foreground, 0.15)
-
-              Rectangle {
-                width: Math.max(parent.height, parent.width * Math.max(0, Math.min(1, Number(syncService.status.state.progress || 0))))
-                height: parent.height
-                radius: height / 2
-                color: root.foreground
-
-                Behavior on width {
-                  NumberAnimation { duration: Style.duration(160); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut }
-                }
-              }
-            }
           }
 
           Button {
