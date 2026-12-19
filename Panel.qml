@@ -167,10 +167,9 @@ Panel {
   }
 
   function openAddForm() {
-    var current = syncService.entry
-    draftAddLocal = current ? String(current.local || "") : "~/GoogleDrive"
-    draftAddRemote = current ? Model.folderFromRemote(current.remote || "") : "Backup"
-    draftAddMode = String((current ? current.resyncMode : "newer") || "newer")
+    draftAddLocal = ""
+    draftAddRemote = ""
+    draftAddMode = "newer"
     formError = ""
     addOpen = true
   }
