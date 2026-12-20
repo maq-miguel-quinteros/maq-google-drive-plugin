@@ -170,31 +170,42 @@ Item {
     return item && String(item.id) === id ? item.running === true : false
   }
 
+  function _entryFingerprintParts(entry) {
+    if (!entry) return null
+    var local = String(entry.local || "")
+    var remote = String(entry.remote || "")
+    var remoteId = String(entry.remoteId || "")
+    var driveRoot = entry.driveRoot === true
+    return {
+      fp: [local, remote, remoteId, driveRoot].join("|"),
+      local: local,
+      remote: remote
+    }
+  }
+
   function _entryFingerprint(entry) {
-    if (!entry) return ""
-    return [
-      String(entry.local || ""),
-      String(entry.remote || ""),
-      String(entry.remoteId || ""),
-      entry.driveRoot === true
-    ].join("|")
+    var parts = _entryFingerprintParts(entry)
+    return parts ? parts.fp : ""
   }
 
   function _enqueueSync(id, action, enable) {
     if (_entrySyncActive(id)) return
-    var fp = _entryFingerprint(root.entryFor(id))
+    var parts = _entryFingerprintParts(root.entryFor(id))
+    var fp = parts ? parts.fp : ""
+    var local = parts ? parts.local : ""
+    var remote = parts ? parts.remote : ""
     var found = false
     var next = []
     for (var i = 0; i < _syncQueue.length; i++) {
       var item = _syncQueue[i]
       if (item.id === id) {
-        next.push({ id: id, action: action, enable: enable === true, fp: fp })
+        next.push({ id: id, action: action, enable: enable === true, fp: fp, local: local, remote: remote })
         found = true
       } else {
         next.push(item)
       }
     }
-    if (!found) next.push({ id: id, action: action, enable: enable === true, fp: fp })
+    if (!found) next.push({ id: id, action: action, enable: enable === true, fp: fp, local: local, remote: remote })
     _syncQueue = next
     _runNextQueued()
   }
@@ -216,14 +227,19 @@ Item {
       root._runNextQueued()
       return
     }
+    // The engine re-verifies these paths against its own config, so a stale
+    // UI status cannot smuggle a changed folder pair into the sync.
+    var expectArgs = String(item.local || "") !== "" && String(item.remote || "") !== ""
+      ? ["--expect-local", String(item.local), "--expect-remote", String(item.remote)]
+      : []
     if (item.action === "resync") {
-      var args = ["resync", "--entry", item.id]
+      var args = ["resync", "--entry", item.id].concat(expectArgs)
       if (item.enable === true) args.push("--enable")
       runAction("resync", args)
     } else if (item.action === "force") {
-      runAction("force", ["sync", "--force", "--entry", item.id])
+      runAction("force", ["sync", "--force", "--entry", item.id].concat(expectArgs))
     } else {
-      runAction("sync", ["sync", "--entry", item.id])
+      runAction("sync", ["sync", "--entry", item.id].concat(expectArgs))
     }
   }
 
@@ -314,7 +330,10 @@ Item {
     var quick = _quickActions.indexOf(String(action)) >= 0
     var proc = quick ? quickProcess : actionProcess
     if (proc.running) return
-    var pendingId = String(args[args.length - 2] || args[1] || "entry-0")
+    var atEntry = args.indexOf("--entry")
+    var pendingId = atEntry >= 0
+      ? String(args[atEntry + 1])
+      : String(args[args.length - 2] || args[1] || "entry-0")
     lastAction = String(action)
     lastActionError = ""
     if (quick) {

@@ -1021,12 +1021,22 @@ def _stats_update(state: dict, stats: dict) -> None:
     state["elapsed"] = float(stats.get("elapsedTime") or 0)
 
 
-def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool = False, entry_id: str = DEFAULT_ENTRY_ID) -> tuple:
+def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool = False, entry_id: str = DEFAULT_ENTRY_ID, expect: dict = None) -> tuple:
     """Run one bisync pass. Returns (exit_code, payload)."""
     config = validate_config(load_config())
     entry = _find_entry(config, entry_id)
     if entry is None:
         return 2, {"ok": False, "error": "no folder configured for %s" % entry_id}
+    if expect:
+        # The caller confirmed specific folders; refuse to run if the entry
+        # now points somewhere else (edited, removed and re-added, ...).
+        try:
+            exp_local = _normalize_local(expect.get("local"))
+            exp_remote = _normalize_remote(expect.get("remote"))
+        except (ValueError, TypeError):
+            return 2, {"ok": False, "error": "sync request dropped: folder config changed"}
+        if exp_local != str(entry.get("local") or "") or exp_remote != str(entry.get("remote") or ""):
+            return 2, {"ok": False, "error": "sync request dropped: folder config changed"}
     if enable and not entry.get("enabled"):
         entries = [dict(item) for item in (config.get("entries") or [])]
         target = _find_entry({"entries": entries}, entry_id) or entry
@@ -1761,9 +1771,17 @@ def cmd_login(args) -> int:
     return 0
 
 
+def _expect_from_args(args) -> dict:
+    local = getattr(args, "expect_local", None)
+    remote = getattr(args, "expect_remote", None)
+    if local is None and remote is None:
+        return None
+    return {"local": local, "remote": remote}
+
+
 def cmd_sync(args) -> int:
     entry_id = str(getattr(args, "entry", None) or DEFAULT_ENTRY_ID)
-    code, payload = run_bisync(False, args.force, args.dry_run, DEFAULT_RESYNC_MODE, entry_id=entry_id)
+    code, payload = run_bisync(False, args.force, args.dry_run, DEFAULT_RESYNC_MODE, entry_id=entry_id, expect=_expect_from_args(args))
     print(json.dumps(payload, ensure_ascii=False))
     return code
 
@@ -1771,7 +1789,7 @@ def cmd_sync(args) -> int:
 def cmd_resync(args) -> int:
     mode = args.mode or str(DEFAULT_RESYNC_MODE)
     entry_id = str(getattr(args, "entry", None) or DEFAULT_ENTRY_ID)
-    code, payload = run_bisync(True, args.force, args.dry_run, mode, getattr(args, "enable", False), entry_id=entry_id)
+    code, payload = run_bisync(True, args.force, args.dry_run, mode, getattr(args, "enable", False), entry_id=entry_id, expect=_expect_from_args(args))
     print(json.dumps(payload, ensure_ascii=False))
     return code
 
@@ -1842,6 +1860,8 @@ def main(argv=None) -> int:
     sync.add_argument("--entry")
     sync.add_argument("--force", action="store_true")
     sync.add_argument("--dry-run", action="store_true", dest="dry_run")
+    sync.add_argument("--expect-local")
+    sync.add_argument("--expect-remote")
     sync.set_defaults(func=cmd_sync)
 
     resync = sub.add_parser("resync")
@@ -1850,6 +1870,8 @@ def main(argv=None) -> int:
     resync.add_argument("--force", action="store_true")
     resync.add_argument("--dry-run", action="store_true", dest="dry_run")
     resync.add_argument("--enable", action="store_true")
+    resync.add_argument("--expect-local")
+    resync.add_argument("--expect-remote")
     resync.set_defaults(func=cmd_resync)
 
     args = parser.parse_args(argv)

@@ -279,6 +279,24 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(status["loginUrl"], "")
         self.assertFalse(link_file.exists())
 
+    def test_sync_drops_stale_expected_folders(self):
+        self.configure()
+        code, payload = self.run_engine(
+            "sync",
+            "--expect-local", str(self.tmp / "other"),
+            "--expect-remote", "test:whatever",
+        )
+        self.assertEqual(code, 2, payload)
+        self.assertIn("folder config changed", payload["error"])
+
+        code, payload = self.run_engine(
+            "sync",
+            "--expect-local", str(self.local),
+            "--expect-remote", self.remote_path,
+        )
+        self.assertEqual(code, 3, payload)
+        self.assertTrue(payload["needsResync"])
+
     def test_only_owned_login_process_is_cancelled(self):
         engine = self.engine_module()
         state_dir = self.tmp / "state"
