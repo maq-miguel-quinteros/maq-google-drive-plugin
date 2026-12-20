@@ -131,6 +131,7 @@ function parseAction(raw) {
       error: String(parsed.error || ""),
       needsResync: parsed.needsResync === true,
       busy: parsed.busy === true,
+      skipped: parsed.skipped === true,
       summary: String(parsed.summary || "")
     }
   } catch (e) {

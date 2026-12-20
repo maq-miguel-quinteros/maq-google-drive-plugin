@@ -90,6 +90,7 @@ Item {
   property string _activeSyncId: ""
   property bool _pendingEnableAllSync: false
   property string _removedEntryId: ""
+  property string _disabledEntryId: ""
   property string _pendingEnableSyncId: ""
   property bool _loginRestarting: false
   property string _pickTarget: "drive"
@@ -130,8 +131,8 @@ Item {
     return runAction("remove", ["entries", "remove", "--id", String(entryId)])
   }
 
-  function syncEntryNow(entryId) {
-    _enqueueSync(String(entryId), "sync", false)
+  function syncEntryNow(entryId, auto) {
+    _enqueueSync(String(entryId), "sync", false, auto === true)
   }
 
   function setAllEnabled(value) {
@@ -188,7 +189,7 @@ Item {
     return parts ? parts.fp : ""
   }
 
-  function _enqueueSync(id, action, enable) {
+  function _enqueueSync(id, action, enable, auto) {
     if (_entrySyncActive(id)) return
     var parts = _entryFingerprintParts(root.entryFor(id))
     var fp = parts ? parts.fp : ""
@@ -199,13 +200,13 @@ Item {
     for (var i = 0; i < _syncQueue.length; i++) {
       var item = _syncQueue[i]
       if (item.id === id) {
-        next.push({ id: id, action: action, enable: enable === true, fp: fp, local: local, remote: remote })
+        next.push({ id: id, action: action, enable: enable === true, auto: auto === true, fp: fp, local: local, remote: remote })
         found = true
       } else {
         next.push(item)
       }
     }
-    if (!found) next.push({ id: id, action: action, enable: enable === true, fp: fp, local: local, remote: remote })
+    if (!found) next.push({ id: id, action: action, enable: enable === true, auto: auto === true, fp: fp, local: local, remote: remote })
     _syncQueue = next
     _runNextQueued()
   }
@@ -227,6 +228,12 @@ Item {
       root._runNextQueued()
       return
     }
+    // Timer-driven work must not run after the folder was paused.
+    if (item.auto === true && entry.enabled !== true) {
+      root.queueItemDropped(item.id)
+      root._runNextQueued()
+      return
+    }
     // The engine re-verifies these paths against its own config, so a stale
     // UI status cannot smuggle a changed folder pair into the sync.
     var expectArgs = String(item.local || "") !== "" && String(item.remote || "") !== ""
@@ -239,7 +246,9 @@ Item {
     } else if (item.action === "force") {
       runAction("force", ["sync", "--force", "--entry", item.id].concat(expectArgs))
     } else {
-      runAction("sync", ["sync", "--entry", item.id].concat(expectArgs))
+      var syncArgs = ["sync", "--entry", item.id].concat(expectArgs)
+      if (item.auto === true) syncArgs.push("--auto")
+      runAction("sync", syncArgs)
     }
   }
 
@@ -260,6 +269,7 @@ Item {
   }
 
   function setEnabled(entryId, value) {
+    _disabledEntryId = value === false ? String(entryId) : ""
     return runAction("enable", ["config", "set", "--entry", String(entryId), "--enabled", value ? "true" : "false"])
   }
 
@@ -379,6 +389,15 @@ Item {
       }
       _removedEntryId = ""
     }
+    if (name === "enable" && ok && _disabledEntryId !== "") {
+      var keptAuto = []
+      for (var i = 0; i < _syncQueue.length; i++) {
+        var q = _syncQueue[i]
+        if (!(q.id === _disabledEntryId && q.auto === true)) keptAuto.push(q)
+      }
+      _syncQueue = keptAuto
+      _disabledEntryId = ""
+    }
     lastAction = name
     lastActionError = ok ? "" : error
     if (name === "add") {
@@ -387,7 +406,7 @@ Item {
       for (var i = 0; i < list.length; i++) last = list[i]
       if (last && last.id) root.activeEntryId = String(last.id)
     }
-    root.actionFinished(name, ok, error)
+    if (!parsed.skipped) root.actionFinished(name, ok, error)
     if (name === "enable-all" && root._pendingEnableAllSync) {
       root._pendingEnableAllSync = false
       if (ok) {
@@ -443,7 +462,7 @@ Item {
       var entry = root.entry
       var state = entry ? entry.state : {}
       var last = Number(state.lastSuccessAt || 0)
-      if (Math.floor(Date.now() / 1000) - last > 60) root.syncEntryNow(String(entry ? entry.id : "entry-0"))
+      if (Math.floor(Date.now() / 1000) - last > 60) root.syncEntryNow(String(entry ? entry.id : "entry-0"), true)
     }
   }
 
@@ -461,7 +480,7 @@ Item {
       var item = list[i]
       if (item.enabled !== true || item.initialized !== true) continue
       if (item.running === true) continue
-      root.syncEntryNow(String(item.id))
+      root.syncEntryNow(String(item.id), true)
     }
   }
 

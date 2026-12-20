@@ -297,6 +297,17 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(code, 3, payload)
         self.assertTrue(payload["needsResync"])
 
+    def test_auto_sync_skips_disabled_entry(self):
+        self.configure()
+        code, _ = self.run_engine("config", "set", "--entry", "entry-0", "--enabled", "false")
+        self.assertEqual(code, 0)
+        code, payload = self.run_engine("sync", "--auto")
+        self.assertEqual(code, 0, payload)
+        self.assertTrue(payload["skipped"])
+        code, payload = self.run_engine("sync")
+        self.assertEqual(code, 3, payload)
+        self.assertTrue(payload["needsResync"])
+
     def test_only_owned_login_process_is_cancelled(self):
         engine = self.engine_module()
         state_dir = self.tmp / "state"

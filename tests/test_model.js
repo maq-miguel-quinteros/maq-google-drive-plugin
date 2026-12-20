@@ -160,7 +160,7 @@ test("formatBytes scales to decimal units", () => {
 
 test("parseAction reads the last JSON line", () => {
   assert.deepEqual(Model.parseAction('noise\n{"ok":true,"summary":"2 transferred"}'), {
-    ok: true, error: "", needsResync: false, busy: false, summary: "2 transferred"
+    ok: true, error: "", needsResync: false, busy: false, skipped: false, summary: "2 transferred"
   });
   assert.equal(Model.parseAction('{"ok":false,"needsResync":true,"error":"resync"}').needsResync, true);
   assert.equal(Model.parseAction("").ok, false);

@@ -1021,12 +1021,16 @@ def _stats_update(state: dict, stats: dict) -> None:
     state["elapsed"] = float(stats.get("elapsedTime") or 0)
 
 
-def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool = False, entry_id: str = DEFAULT_ENTRY_ID, expect: dict = None) -> tuple:
+def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool = False, entry_id: str = DEFAULT_ENTRY_ID, expect: dict = None, auto: bool = False) -> tuple:
     """Run one bisync pass. Returns (exit_code, payload)."""
     config = validate_config(load_config())
     entry = _find_entry(config, entry_id)
     if entry is None:
         return 2, {"ok": False, "error": "no folder configured for %s" % entry_id}
+    if auto and not entry.get("enabled"):
+        # Timer-driven syncs must not run after the user paused the folder.
+        log_line("[engine] auto sync skipped: %s is disabled" % entry_id)
+        return 0, {"ok": True, "skipped": True}
     if expect:
         # The caller confirmed specific folders; refuse to run if the entry
         # now points somewhere else (edited, removed and re-added, ...).
@@ -1781,7 +1785,7 @@ def _expect_from_args(args) -> dict:
 
 def cmd_sync(args) -> int:
     entry_id = str(getattr(args, "entry", None) or DEFAULT_ENTRY_ID)
-    code, payload = run_bisync(False, args.force, args.dry_run, DEFAULT_RESYNC_MODE, entry_id=entry_id, expect=_expect_from_args(args))
+    code, payload = run_bisync(False, args.force, args.dry_run, DEFAULT_RESYNC_MODE, entry_id=entry_id, expect=_expect_from_args(args), auto=getattr(args, "auto", False))
     print(json.dumps(payload, ensure_ascii=False))
     return code
 
@@ -1862,6 +1866,7 @@ def main(argv=None) -> int:
     sync.add_argument("--dry-run", action="store_true", dest="dry_run")
     sync.add_argument("--expect-local")
     sync.add_argument("--expect-remote")
+    sync.add_argument("--auto", action="store_true")
     sync.set_defaults(func=cmd_sync)
 
     resync = sub.add_parser("resync")
