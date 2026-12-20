@@ -114,5 +114,6 @@
   "loginComplete": "Sesión iniciada. Añade una carpeta para empezar.",
   "loginFailed": "No se pudo iniciar sesión",
   "chooseLocalFolder": "Elegí la carpeta local",
-  "syncQueued": "En cola — se ejecuta después del sync actual"
+  "syncQueued": "En cola — se ejecuta después del sync actual",
+  "syncQueueDropped": "Sincronización en cola descartada — la carpeta cambió antes de ejecutarse"
 }

@@ -54,6 +54,7 @@ Item {
   signal actionFinished(string action, bool ok, string error)
   signal statusLoaded()
   signal folderPicked(string target, string path)
+  signal queueItemDropped(string id)
 
   readonly property var config: {
     var entry = root.entry
@@ -88,6 +89,7 @@ Item {
   property var _syncQueue: []
   property string _activeSyncId: ""
   property bool _pendingEnableAllSync: false
+  property string _removedEntryId: ""
   property string _pendingEnableSyncId: ""
   property bool _loginRestarting: false
   property string _pickTarget: "drive"
@@ -124,6 +126,7 @@ Item {
   }
 
   function removeEntry(entryId) {
+    _removedEntryId = String(entryId)
     return runAction("remove", ["entries", "remove", "--id", String(entryId)])
   }
 
@@ -167,20 +170,31 @@ Item {
     return item && String(item.id) === id ? item.running === true : false
   }
 
+  function _entryFingerprint(entry) {
+    if (!entry) return ""
+    return [
+      String(entry.local || ""),
+      String(entry.remote || ""),
+      String(entry.remoteId || ""),
+      entry.driveRoot === true
+    ].join("|")
+  }
+
   function _enqueueSync(id, action, enable) {
     if (_entrySyncActive(id)) return
+    var fp = _entryFingerprint(root.entryFor(id))
     var found = false
     var next = []
     for (var i = 0; i < _syncQueue.length; i++) {
       var item = _syncQueue[i]
       if (item.id === id) {
-        next.push({ id: id, action: action, enable: enable === true })
+        next.push({ id: id, action: action, enable: enable === true, fp: fp })
         found = true
       } else {
         next.push(item)
       }
     }
-    if (!found) next.push({ id: id, action: action, enable: enable === true })
+    if (!found) next.push({ id: id, action: action, enable: enable === true, fp: fp })
     _syncQueue = next
     _runNextQueued()
   }
@@ -193,6 +207,15 @@ Item {
     if (_syncQueue.length === 0 || actionProcess.running) return
     var item = _syncQueue[0]
     _syncQueue = _syncQueue.slice(1)
+    // A queued action was confirmed against a specific folder pair. If the
+    // entry was edited or removed meanwhile, the confirmation no longer
+    // applies and the stale request is dropped.
+    var entry = root.entryFor(item.id)
+    if (!entry || String(item.fp || "") !== _entryFingerprint(entry)) {
+      root.queueItemDropped(item.id)
+      root._runNextQueued()
+      return
+    }
     if (item.action === "resync") {
       var args = ["resync", "--entry", item.id]
       if (item.enable === true) args.push("--enable")
@@ -327,6 +350,16 @@ Item {
     else actionRunning = false
     if (["sync", "resync", "force"].indexOf(name) >= 0) _activeSyncId = ""
     if (name === "disconnect" && ok) _syncQueue = []
+    if (name === "remove") {
+      if (ok && _removedEntryId !== "") {
+        var kept = []
+        for (var i = 0; i < _syncQueue.length; i++) {
+          if (_syncQueue[i].id !== _removedEntryId) kept.push(_syncQueue[i])
+        }
+        _syncQueue = kept
+      }
+      _removedEntryId = ""
+    }
     lastAction = name
     lastActionError = ok ? "" : error
     if (name === "add") {

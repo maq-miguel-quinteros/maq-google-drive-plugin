@@ -353,6 +353,9 @@ Panel {
         else root.showNotice(strings.t("installFailed") + ": " + error)
       }
     }
+    function onQueueItemDropped(id) {
+      root.showNotice(strings.t("syncQueueDropped"))
+    }
   }
 
   Timer {
