@@ -1031,6 +1031,18 @@ def _entry_enabled_now(entry_id: str) -> bool:
     return bool(entry and entry.get("enabled"))
 
 
+def _clear_stale_bisync_locks() -> None:
+    """Remove bisync lock files left behind by a killed rclone process."""
+    try:
+        for lock_file in bisync_dir().rglob("*.lck"):
+            try:
+                lock_file.unlink()
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
 def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool = False, entry_id: str = DEFAULT_ENTRY_ID, expect: dict = None, auto: bool = False) -> tuple:
     """Run one bisync pass. Returns (exit_code, payload)."""
     config = validate_config(load_config())
@@ -1173,7 +1185,14 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
         )
         holder["proc"] = proc
         assert proc.stdout is not None
-        for raw in proc.stdout:
+        # Non-blocking reads with a 0.2s tick keep the enabled re-check
+        # time-driven even when rclone stays silent for a long stretch
+        # (big listings, quiet phases), instead of only running it when
+        # output arrives.
+        fd = proc.stdout.fileno()
+        os.set_blocking(fd, False)
+        pending = b""
+        while True:
             if _STOP:
                 break
             if auto and not auto_disabled and time.time() - last_enabled_check > 5:
@@ -1186,7 +1205,24 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
                     except OSError:
                         pass
                     break
-            line = raw.rstrip("\n")
+            try:
+                chunk = os.read(fd, 65536)
+            except BlockingIOError:
+                chunk = None
+            except OSError:
+                chunk = b""
+            if chunk == b"":
+                if b"\n" not in pending:
+                    break
+            elif chunk:
+                pending += chunk
+            if b"\n" not in pending:
+                if proc.poll() is not None:
+                    break
+                time.sleep(0.2)
+                continue
+            raw_b, pending = pending.split(b"\n", 1)
+            line = raw_b.decode("utf-8", "replace")
             try:
                 event = json.loads(line)
             except ValueError:
@@ -1242,6 +1278,9 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
         errors.append("cannot run rclone: %s" % error)
     finally:
         holder["proc"] = None
+
+    if exit_code != 0:
+        _clear_stale_bisync_locks()
 
     if _STOP and exit_code == 0:
         exit_code = 130
