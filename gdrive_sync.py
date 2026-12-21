@@ -29,6 +29,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 
 APP = "maq-gdrive-sync"
@@ -271,6 +272,29 @@ def save_config(config: dict) -> dict:
     clean["configured"] = bool(config.get("configured")) and bool(clean.get("entries"))
     _atomic_write_json(config_path(), clean)
     return clean
+
+
+def config_lock_path() -> Path:
+    return config_dir() / "config.lock"
+
+
+@contextmanager
+def locked_config():
+    """Exclusive flock around a whole config read-modify-write cycle.
+
+    Every engine invocation is a separate process, so last-writer-wins on
+    config.json is only avoided if all writers serialize through this lock.
+    """
+    config_dir().mkdir(parents=True, exist_ok=True)
+    handle = config_lock_path().open("a+")
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        finally:
+            handle.close()
 
 
 def _find_entry(config: dict, entry_id: str = DEFAULT_ENTRY_ID):
@@ -899,16 +923,17 @@ def _drive_root_excludes(config: dict, own_id: str) -> list:
 
 def save_resolved_remote(entry_id: str, remote: str, remote_id: str) -> None:
     try:
-        config = load_config()
-        entries = [dict(item) for item in (config.get("entries") or [])]
-        for item in entries:
-            if str(item.get("id")) == entry_id:
-                item["remote"] = remote
-                item["remoteId"] = remote_id
-        config["entries"] = entries
-        clean = validate_config(config)
-        clean["configured"] = True
-        save_config(clean)
+        with locked_config():
+            config = validate_config(load_config())
+            entries = [dict(item) for item in (config.get("entries") or [])]
+            for item in entries:
+                if str(item.get("id")) == entry_id:
+                    item["remote"] = remote
+                    item["remoteId"] = remote_id
+            config["entries"] = entries
+            clean = validate_config(config)
+            clean["configured"] = True
+            save_config(clean)
     except (OSError, ValueError, TypeError):
         pass
 
@@ -1081,13 +1106,19 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
         if exp_local != str(entry.get("local") or "") or exp_remote != str(entry.get("remote") or ""):
             return 2, {"ok": False, "error": "sync request dropped: folder config changed"}
     if enable and not entry.get("enabled"):
-        entries = [dict(item) for item in (config.get("entries") or [])]
-        target = _find_entry({"entries": entries}, entry_id) or entry
-        target["enabled"] = True
-        config["entries"] = entries
-        config = validate_config(config)
-        config["configured"] = True
-        save_config(config)
+        try:
+            with locked_config():
+                latest = validate_config(load_config())
+                entries = [dict(item) for item in (latest.get("entries") or [])]
+                target = _find_entry({"entries": entries}, entry_id) or entry
+                target["enabled"] = True
+                latest["entries"] = entries
+                latest = validate_config(latest)
+                latest["configured"] = True
+                save_config(latest)
+            entry["enabled"] = True
+        except (OSError, ValueError, TypeError):
+            pass
 
     binary = rclone_binary()
     if not binary:
@@ -1521,6 +1552,11 @@ def cmd_status(_args) -> int:
 
 
 def cmd_settings_set(args) -> int:
+    with locked_config():
+        return _cmd_settings_set(args)
+
+
+def _cmd_settings_set(args) -> int:
     config = load_config()
     try:
         config = validate_config(config)
@@ -1545,6 +1581,11 @@ def cmd_settings_set(args) -> int:
 
 
 def cmd_config_set(args) -> int:
+    with locked_config():
+        return _cmd_config_set(args)
+
+
+def _cmd_config_set(args) -> int:
     config = load_config()
     try:
         config = validate_config(config)
@@ -1627,6 +1668,11 @@ def pc_root_name() -> str:
 
 
 def _entries_add(local, remote, interval, mode, max_delete, email, drive_root=False):
+    with locked_config():
+        return _entries_add_impl(local, remote, interval, mode, max_delete, email, drive_root)
+
+
+def _entries_add_impl(local, remote, interval, mode, max_delete, email, drive_root=False):
     config = load_config()
     try:
         config = validate_config(config)
@@ -1681,6 +1727,11 @@ def cmd_quick_add(args) -> int:
 
 
 def cmd_entries_set_all(args) -> int:
+    with locked_config():
+        return _cmd_entries_set_all(args)
+
+
+def _cmd_entries_set_all(args) -> int:
     config = load_config()
     try:
         config = validate_config(config)
@@ -1700,6 +1751,11 @@ def cmd_entries_set_all(args) -> int:
 
 
 def cmd_entries_remove(args) -> int:
+    with locked_config():
+        return _cmd_entries_remove(args)
+
+
+def _cmd_entries_remove(args) -> int:
     config = load_config()
     try:
         config = validate_config(config)
@@ -1760,20 +1816,21 @@ def cmd_stop(_args) -> int:
 
 def cmd_disconnect(_args) -> int:
     """Sign out of Google: clear the app and remove Drive remotes from rclone."""
-    config = load_config()
-    try:
-        config = validate_config(config)
-    except ValueError:
-        config = default_config()
     stopped = stop_running_syncs()
     stop_owned_login_pid()
     clear_login_pid()
 
-    clean = default_config()
-    clean["configured"] = False
-    clean["intervalSec"] = config.get("intervalSec") or DEFAULT_INTERVAL * 60
-    clean["syncOnStart"] = config.get("syncOnStart") is not False
-    _atomic_write_json(config_path(), clean)
+    with locked_config():
+        config = load_config()
+        try:
+            config = validate_config(config)
+        except ValueError:
+            config = default_config()
+        clean = default_config()
+        clean["configured"] = False
+        clean["intervalSec"] = config.get("intervalSec") or DEFAULT_INTERVAL * 60
+        clean["syncOnStart"] = config.get("syncOnStart") is not False
+        _atomic_write_json(config_path(), clean)
     _atomic_write_json(state_path(), {"version": 1, "states": {}})
     clear_login_url()
     try:
