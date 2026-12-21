@@ -331,11 +331,16 @@ class EngineTest(unittest.TestCase):
         lock_path = bisync / (session + ".lck")
         dead = subprocess.Popen([sys.executable, "-c", "pass"])
         dead.wait()
+        other_dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        other_dead.wait()
         lock_path.write_text(json.dumps({"PID": str(dead.pid)}), encoding="utf-8")
         other_lock = bisync / "other_session.lck"
         other_lock.write_text(json.dumps({"PID": "1"}), encoding="utf-8")
         with mock.patch.dict(os.environ, {"MAQ_GDS_STATE_DIR": str(self.tmp / "state")}):
-            engine._clear_stale_bisync_locks("/tmp/local dir", "gdrive:remote dir")
+            # A dead PID that is not this attempt's child must be kept.
+            engine._clear_stale_bisync_locks("/tmp/local dir", "gdrive:remote dir", other_dead.pid)
+            self.assertTrue(lock_path.exists())
+            engine._clear_stale_bisync_locks("/tmp/local dir", "gdrive:remote dir", dead.pid)
         self.assertFalse(lock_path.exists())
         self.assertTrue(other_lock.exists())
 

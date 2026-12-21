@@ -1041,8 +1041,8 @@ def _bisync_session_name(local_path: str, remote_target: str) -> str:
     return "%s..%s" % (canon(local_path), canon("%s:%s" % (remote_name, remote_root)))
 
 
-def _clear_stale_bisync_locks(local_path: str, remote_target: str) -> None:
-    """Remove this run's leftover bisync lock after confirming its owner exited."""
+def _clear_stale_bisync_locks(local_path: str, remote_target: str, attempt_pid: int = 0) -> None:
+    """Remove this attempt's leftover bisync lock after confirming its owner exited."""
     lock_path = bisync_dir() / (_bisync_session_name(local_path, remote_target) + ".lck")
     try:
         data = json.loads(lock_path.read_text(encoding="utf-8", errors="replace"))
@@ -1053,7 +1053,7 @@ def _clear_stale_bisync_locks(local_path: str, remote_target: str) -> None:
         owner_pid = int(str(owner_pid or "0"))
     except ValueError:
         return
-    if owner_pid and not _pid_alive(owner_pid):
+    if owner_pid and owner_pid == attempt_pid and not _pid_alive(owner_pid):
         try:
             lock_path.unlink()
         except OSError:
@@ -1102,7 +1102,9 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
         return 4, {"ok": False, "busy": True, "error": "a sync is already running"}
 
     if not dry_run:
-        resolved, new_remote, new_id, resolve_error = resolve_root_remote(entry)
+        # Resolve without creating: remote folder creation happens later in
+        # the remote_missing block, after the Pause re-checks.
+        resolved, new_remote, new_id, resolve_error = resolve_root_remote(entry, create=False)
         if resolved == "error":
             lock.release()
             return 5, {"ok": False, "error": resolve_error}
@@ -1313,7 +1315,7 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
         holder["proc"] = None
 
     if exit_code != 0:
-        _clear_stale_bisync_locks(str(entry.get("local") or ""), remote_target)
+        _clear_stale_bisync_locks(str(entry.get("local") or ""), remote_target, proc.pid if proc else 0)
 
     if _STOP and exit_code == 0:
         exit_code = 130
