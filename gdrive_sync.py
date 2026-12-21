@@ -1021,6 +1021,16 @@ def _stats_update(state: dict, stats: dict) -> None:
     state["elapsed"] = float(stats.get("elapsedTime") or 0)
 
 
+def _entry_enabled_now(entry_id: str) -> bool:
+    """Persisted enabled flag, re-read while an auto sync is running."""
+    try:
+        config = validate_config(load_config())
+    except ValueError:
+        return True
+    entry = _find_entry(config, entry_id)
+    return bool(entry and entry.get("enabled"))
+
+
 def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool = False, entry_id: str = DEFAULT_ENTRY_ID, expect: dict = None, auto: bool = False) -> tuple:
     """Run one bisync pass. Returns (exit_code, payload)."""
     config = validate_config(load_config())
@@ -1140,6 +1150,8 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
     resync_needed = False
     errors = []
     last_stats = {}
+    auto_disabled = False
+    last_enabled_check = 0.0
     try:
         proc = subprocess.Popen(
             cmd,
@@ -1154,6 +1166,16 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
         for raw in proc.stdout:
             if _STOP:
                 break
+            if auto and not auto_disabled and time.time() - last_enabled_check > 5:
+                last_enabled_check = time.time()
+                if not _entry_enabled_now(entry_id):
+                    auto_disabled = True
+                    log_line("[engine] auto sync stopped: %s was paused" % entry_id)
+                    try:
+                        proc.terminate()
+                    except OSError:
+                        pass
+                    break
             line = raw.rstrip("\n")
             try:
                 event = json.loads(line)
@@ -1228,7 +1250,12 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
     state["finishedAt"] = _now()
     state["lastExitCode"] = exit_code
 
-    if success and not _STOP:
+    if auto_disabled:
+        state["phase"] = "idle"
+        state["lastError"] = ""
+        state["lastExitCode"] = exit_code
+        payload = {"ok": True, "skipped": True}
+    elif success and not _STOP:
         state["phase"] = "idle"
         state["lastSuccessAt"] = _now()
         state["lastError"] = ""
@@ -1261,6 +1288,8 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
     save_state(state, entry_id)
     log_line("[engine] finished: %s" % payload.get("error", "ok"))
     lock.release()
+    if auto_disabled:
+        return 0, payload
     if success and not _STOP:
         return 0, payload
     if resync_needed:
