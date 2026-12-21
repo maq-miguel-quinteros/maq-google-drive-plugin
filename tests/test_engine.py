@@ -308,6 +308,37 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(code, 3, payload)
         self.assertTrue(payload["needsResync"])
 
+    def test_bisync_session_name_matches_rclone_encoding(self):
+        engine = self.engine_module()
+        session = engine._bisync_session_name(
+            "/mnt/Datos/Documentos/00_drive_maq.miguel.quinteros",
+            "gdrive:mary-jane/00_drive_maq.miguel.quinteros",
+        )
+        self.assertEqual(
+            session,
+            "mnt_Datos_Documentos_00_drive_maq.miguel.quinteros..gdrive_mary-jane_00_drive_maq.miguel.quinteros",
+        )
+        self.assertEqual(
+            engine._bisync_session_name("/tmp/Mi carpeta", "gdrive:"),
+            "tmp_Mi_carpeta..gdrive_",
+        )
+
+    def test_clear_stale_locks_only_removes_dead_owner_lock(self):
+        engine = self.engine_module()
+        bisync = self.tmp / "state" / "bisync"
+        bisync.mkdir(parents=True)
+        session = engine._bisync_session_name("/tmp/local dir", "gdrive:remote dir")
+        lock_path = bisync / (session + ".lck")
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait()
+        lock_path.write_text(json.dumps({"PID": str(dead.pid)}), encoding="utf-8")
+        other_lock = bisync / "other_session.lck"
+        other_lock.write_text(json.dumps({"PID": "1"}), encoding="utf-8")
+        with mock.patch.dict(os.environ, {"MAQ_GDS_STATE_DIR": str(self.tmp / "state")}):
+            engine._clear_stale_bisync_locks("/tmp/local dir", "gdrive:remote dir")
+        self.assertFalse(lock_path.exists())
+        self.assertTrue(other_lock.exists())
+
     def test_only_owned_login_process_is_cancelled(self):
         engine = self.engine_module()
         state_dir = self.tmp / "state"

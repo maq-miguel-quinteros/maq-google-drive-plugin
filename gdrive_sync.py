@@ -1031,16 +1031,33 @@ def _entry_enabled_now(entry_id: str) -> bool:
     return bool(entry and entry.get("enabled"))
 
 
-def _clear_stale_bisync_locks() -> None:
-    """Remove bisync lock files left behind by a killed rclone process."""
+def _bisync_session_name(local_path: str, remote_target: str) -> str:
+    """Mirror rclone's bisync session-name encoding (bilib.CanonicalPath)."""
+
+    def canon(path: str) -> str:
+        return re.sub(r"[\s\\/:?*]", "_", path.strip("/\\"))
+
+    remote_name, _, remote_root = remote_target.partition(":")
+    return "%s..%s" % (canon(local_path), canon("%s:%s" % (remote_name, remote_root)))
+
+
+def _clear_stale_bisync_locks(local_path: str, remote_target: str) -> None:
+    """Remove this run's leftover bisync lock after confirming its owner exited."""
+    lock_path = bisync_dir() / (_bisync_session_name(local_path, remote_target) + ".lck")
     try:
-        for lock_file in bisync_dir().rglob("*.lck"):
-            try:
-                lock_file.unlink()
-            except OSError:
-                pass
-    except OSError:
-        pass
+        data = json.loads(lock_path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, ValueError):
+        return
+    owner_pid = data.get("PID") if isinstance(data, dict) else data
+    try:
+        owner_pid = int(str(owner_pid or "0"))
+    except ValueError:
+        return
+    if owner_pid and not _pid_alive(owner_pid):
+        try:
+            lock_path.unlink()
+        except OSError:
+            pass
 
 
 def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool = False, entry_id: str = DEFAULT_ENTRY_ID, expect: dict = None, auto: bool = False) -> tuple:
@@ -1100,7 +1117,18 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
         return 0, {"ok": True, "skipped": True}
 
     remote_target = str(entry.get("remote") or "")
-    if not dry_run and remote_target and not _remote_is_root(remote_target) and not rclone_path_exists(remote_target):
+    remote_missing = (
+        not dry_run
+        and remote_target
+        and not _remote_is_root(remote_target)
+        and not rclone_path_exists(remote_target)
+    )
+    if remote_missing:
+        # The existence probe can take a while; re-check Pause before mutating.
+        if auto and not _entry_enabled_now(entry_id):
+            lock.release()
+            log_line("[engine] auto sync skipped: %s was paused" % entry_id)
+            return 0, {"ok": True, "skipped": True}
         if not rclone_mkdir(remote_target):
             lock.release()
             return 5, {"ok": False, "error": "cannot create remote folder: %s" % remote_target}
@@ -1138,6 +1166,11 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
     cmd = build_command(cmd_entry, resync, force, dry_run, mode)
     log_line("[engine] %s" % ("resync" if resync else "sync") + (" (dry run)" if dry_run else ""))
     log_line("[engine] %s" % " ".join(cmd))
+
+    if auto and not _entry_enabled_now(entry_id):
+        lock.release()
+        log_line("[engine] auto sync skipped: %s was paused" % entry_id)
+        return 0, {"ok": True, "skipped": True}
 
     started = time.time()
     state.update(
@@ -1280,7 +1313,7 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
         holder["proc"] = None
 
     if exit_code != 0:
-        _clear_stale_bisync_locks()
+        _clear_stale_bisync_locks(str(entry.get("local") or ""), remote_target)
 
     if _STOP and exit_code == 0:
         exit_code = 130
