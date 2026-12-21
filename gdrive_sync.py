@@ -1082,6 +1082,11 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
             entry["remoteId"] = new_id
             save_resolved_remote(entry_id, new_remote, new_id)
 
+    if auto and not _entry_enabled_now(entry_id):
+        lock.release()
+        log_line("[engine] auto sync skipped: %s was paused" % entry_id)
+        return 0, {"ok": True, "skipped": True}
+
     remote_target = str(entry.get("remote") or "")
     if not dry_run and remote_target and not _remote_is_root(remote_target) and not rclone_path_exists(remote_target):
         if not rclone_mkdir(remote_target):
@@ -1102,6 +1107,11 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
         )
         save_state(state, entry_id)
         return 3, {"ok": False, "needsResync": True, "error": "first sync requires a resync"}
+
+    if auto and not _entry_enabled_now(entry_id):
+        lock.release()
+        log_line("[engine] auto sync skipped: %s was paused" % entry_id)
+        return 0, {"ok": True, "skipped": True}
 
     try:
         Path(entry.get("local") or "").mkdir(parents=True, exist_ok=True)
