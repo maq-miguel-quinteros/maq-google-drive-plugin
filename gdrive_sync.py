@@ -275,7 +275,7 @@ def save_config(config: dict) -> dict:
 
 
 def config_lock_path() -> Path:
-    return config_dir() / "config.lock"
+    return config_path().parent / "config.lock"
 
 
 @contextmanager
@@ -285,7 +285,7 @@ def locked_config():
     Every engine invocation is a separate process, so last-writer-wins on
     config.json is only avoided if all writers serialize through this lock.
     """
-    config_dir().mkdir(parents=True, exist_ok=True)
+    config_path().parent.mkdir(parents=True, exist_ok=True)
     handle = config_lock_path().open("a+")
     try:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
@@ -921,21 +921,41 @@ def _drive_root_excludes(config: dict, own_id: str) -> list:
     return patterns
 
 
-def save_resolved_remote(entry_id: str, remote: str, remote_id: str) -> None:
+def _entry_destination_now(entry_id: str):
+    """Persisted (local, remote) for an entry, or None if unreadable/missing."""
+    try:
+        config = validate_config(load_config())
+    except ValueError:
+        return None
+    entry = _find_entry(config, entry_id)
+    if entry is None:
+        return None
+    return str(entry.get("local") or ""), str(entry.get("remote") or "")
+
+
+def save_resolved_remote(entry_id: str, remote: str, remote_id: str, expect_local: str = "", expect_remote: str = "") -> bool:
+    """Persist a resolved root remote unless the entry's destination changed
+    while the lookup was running. Returns False when the write was dropped."""
     try:
         with locked_config():
             config = validate_config(load_config())
             entries = [dict(item) for item in (config.get("entries") or [])]
             for item in entries:
                 if str(item.get("id")) == entry_id:
+                    if (expect_local or expect_remote) and (
+                        str(item.get("local") or "") != expect_local
+                        or str(item.get("remote") or "") != expect_remote
+                    ):
+                        return False
                     item["remote"] = remote
                     item["remoteId"] = remote_id
             config["entries"] = entries
             clean = validate_config(config)
             clean["configured"] = True
             save_config(clean)
+            return True
     except (OSError, ValueError, TypeError):
-        pass
+        return False
 
 
 def build_command(entry: dict, resync: bool, force: bool, dry_run: bool, mode: str) -> list:
@@ -1132,17 +1152,21 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
     if not lock.acquire():
         return 4, {"ok": False, "busy": True, "error": "a sync is already running"}
 
+    orig_local = str(entry.get("local") or "")
+    orig_remote = str(entry.get("remote") or "")
+    pending_resolve = None
     if not dry_run:
         # Resolve without creating: remote folder creation happens later in
-        # the remote_missing block, after the Pause re-checks.
+        # the remote_missing block, after the Pause re-checks. The resolved
+        # destination is only persisted after the folder is confirmed.
         resolved, new_remote, new_id, resolve_error = resolve_root_remote(entry, create=False)
         if resolved == "error":
             lock.release()
             return 5, {"ok": False, "error": resolve_error}
         if resolved == "resolved":
+            pending_resolve = (new_remote, new_id)
             entry["remote"] = new_remote
             entry["remoteId"] = new_id
-            save_resolved_remote(entry_id, new_remote, new_id)
 
     if auto and not _entry_enabled_now(entry_id):
         lock.release()
@@ -1157,15 +1181,27 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
         and not rclone_path_exists(remote_target)
     )
     if remote_missing:
-        # The existence probe can take a while; re-check Pause before mutating.
+        # The existence probe can take a while; re-check Pause and the
+        # destination before mutating the remote.
         if auto and not _entry_enabled_now(entry_id):
             lock.release()
             log_line("[engine] auto sync skipped: %s was paused" % entry_id)
             return 0, {"ok": True, "skipped": True}
+        if pending_resolve is not None and _entry_destination_now(entry_id) != (orig_local, orig_remote):
+            lock.release()
+            log_line("[engine] sync dropped: folder config changed during remote resolution")
+            return 2, {"ok": False, "error": "sync request dropped: folder config changed"}
         if not rclone_mkdir(remote_target):
             lock.release()
             return 5, {"ok": False, "error": "cannot create remote folder: %s" % remote_target}
         log_line("[engine] created missing remote folder: %s" % remote_target)
+
+    if pending_resolve is not None and not save_resolved_remote(
+        entry_id, pending_resolve[0], pending_resolve[1], orig_local, orig_remote
+    ):
+        lock.release()
+        log_line("[engine] sync dropped: folder config changed during remote resolution")
+        return 2, {"ok": False, "error": "sync request dropped: folder config changed"}
 
     initialized = effective_initialized(entry, state)
     if not resync and not initialized:

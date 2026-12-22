@@ -344,6 +344,22 @@ class EngineTest(unittest.TestCase):
         self.assertFalse(lock_path.exists())
         self.assertTrue(other_lock.exists())
 
+    def test_save_resolved_remote_requires_matching_destination(self):
+        engine = self.engine_module()
+        self.configure()
+        with mock.patch.dict(os.environ, self.env):
+            local = str(self.local)
+            remote = self.remote_path
+            # Stale expectation: the write must be dropped and config untouched.
+            self.assertFalse(engine.save_resolved_remote("entry-0", "test:/new", "id1", local, "test:/stale"))
+            entry = engine._find_entry(engine.load_config(), "entry-0")
+            self.assertEqual(entry["remote"], remote)
+            # Matching expectation: the resolved destination is persisted.
+            self.assertTrue(engine.save_resolved_remote("entry-0", "test:/new", "id1", local, remote))
+            entry = engine._find_entry(engine.load_config(), "entry-0")
+            self.assertEqual(entry["remote"], "test:/new")
+            self.assertEqual(entry["remoteId"], "id1")
+
     def test_only_owned_login_process_is_cancelled(self):
         engine = self.engine_module()
         state_dir = self.tmp / "state"
