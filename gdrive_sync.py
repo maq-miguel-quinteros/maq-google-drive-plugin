@@ -933,15 +933,27 @@ def _entry_destination_now(entry_id: str):
     return str(entry.get("local") or ""), str(entry.get("remote") or "")
 
 
+def _entry_exists_now(entry_id: str) -> bool:
+    """Whether the entry is still present in the persisted config."""
+    try:
+        config = validate_config(load_config())
+    except ValueError:
+        return True
+    return _find_entry(config, entry_id) is not None
+
+
 def save_resolved_remote(entry_id: str, remote: str, remote_id: str, expect_local: str = "", expect_remote: str = "") -> bool:
     """Persist a resolved root remote unless the entry's destination changed
-    while the lookup was running. Returns False when the write was dropped."""
+    or the entry was removed while the lookup was running. Returns False when
+    the write was dropped."""
     try:
         with locked_config():
             config = validate_config(load_config())
             entries = [dict(item) for item in (config.get("entries") or [])]
+            found = False
             for item in entries:
                 if str(item.get("id")) == entry_id:
+                    found = True
                     if (expect_local or expect_remote) and (
                         str(item.get("local") or "") != expect_local
                         or str(item.get("remote") or "") != expect_remote
@@ -949,6 +961,8 @@ def save_resolved_remote(entry_id: str, remote: str, remote_id: str, expect_loca
                         return False
                     item["remote"] = remote
                     item["remoteId"] = remote_id
+            if not found:
+                return False
             config["entries"] = entries
             clean = validate_config(config)
             clean["configured"] = True
@@ -1240,6 +1254,10 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
         lock.release()
         log_line("[engine] auto sync skipped: %s was paused" % entry_id)
         return 0, {"ok": True, "skipped": True}
+    if not _entry_exists_now(entry_id):
+        lock.release()
+        log_line("[engine] sync dropped: %s was removed" % entry_id)
+        return 2, {"ok": False, "error": "sync request dropped: folder was removed"}
 
     started = time.time()
     state.update(
@@ -1275,6 +1293,7 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
     errors = []
     last_stats = {}
     auto_disabled = False
+    entry_removed = False
     last_enabled_check = 0.0
     try:
         proc = subprocess.Popen(
@@ -1297,9 +1316,17 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
         while True:
             if _STOP:
                 break
-            if auto and not auto_disabled and time.time() - last_enabled_check > 5:
+            if time.time() - last_enabled_check > 5:
                 last_enabled_check = time.time()
-                if not _entry_enabled_now(entry_id):
+                if not _entry_exists_now(entry_id):
+                    entry_removed = True
+                    log_line("[engine] sync stopped: %s was removed" % entry_id)
+                    try:
+                        proc.terminate()
+                    except OSError:
+                        pass
+                    break
+                if auto and not auto_disabled and not _entry_enabled_now(entry_id):
                     auto_disabled = True
                     log_line("[engine] auto sync stopped: %s was paused" % entry_id)
                     try:
@@ -1401,7 +1428,7 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
     state["finishedAt"] = _now()
     state["lastExitCode"] = exit_code
 
-    if auto_disabled:
+    if auto_disabled or entry_removed:
         state["phase"] = "idle"
         state["lastError"] = ""
         state["lastExitCode"] = exit_code
@@ -1439,7 +1466,7 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
     save_state(state, entry_id)
     log_line("[engine] finished: %s" % payload.get("error", "ok"))
     lock.release()
-    if auto_disabled:
+    if auto_disabled or entry_removed:
         return 0, payload
     if success and not _STOP:
         return 0, payload

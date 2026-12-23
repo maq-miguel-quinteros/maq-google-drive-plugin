@@ -359,6 +359,10 @@ class EngineTest(unittest.TestCase):
             entry = engine._find_entry(engine.load_config(), "entry-0")
             self.assertEqual(entry["remote"], "test:/new")
             self.assertEqual(entry["remoteId"], "id1")
+            # Entry removed while the lookup ran: the write must be dropped.
+            code, _ = self.run_engine("entries", "remove", "--id", "entry-0")
+            self.assertEqual(code, 0)
+            self.assertFalse(engine.save_resolved_remote("entry-0", "test:/other", "id2", local, "test:/new"))
 
     def test_only_owned_login_process_is_cancelled(self):
         engine = self.engine_module()
