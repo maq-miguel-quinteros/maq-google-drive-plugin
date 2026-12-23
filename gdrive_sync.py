@@ -921,25 +921,20 @@ def _drive_root_excludes(config: dict, own_id: str) -> list:
     return patterns
 
 
-def _entry_destination_now(entry_id: str):
-    """Persisted (local, remote) for an entry, or None if unreadable/missing."""
+def _entry_guard_now(entry_id: str, local: str, remote: str) -> str:
+    """Guard for launch/cancel: 'gone' when the entry was removed or its
+    local/remote pair changed (entry-N ids are reusable), 'unknown' when the
+    config cannot be read, otherwise 'ok'."""
     try:
         config = validate_config(load_config())
     except ValueError:
-        return None
+        return "unknown"
     entry = _find_entry(config, entry_id)
     if entry is None:
-        return None
-    return str(entry.get("local") or ""), str(entry.get("remote") or "")
-
-
-def _entry_exists_now(entry_id: str) -> bool:
-    """Whether the entry is still present in the persisted config."""
-    try:
-        config = validate_config(load_config())
-    except ValueError:
-        return True
-    return _find_entry(config, entry_id) is not None
+        return "gone"
+    if str(entry.get("local") or "") != local or str(entry.get("remote") or "") != remote:
+        return "gone"
+    return "ok"
 
 
 def save_resolved_remote(entry_id: str, remote: str, remote_id: str, expect_local: str = "", expect_remote: str = "") -> bool:
@@ -1168,6 +1163,10 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
 
     orig_local = str(entry.get("local") or "")
     orig_remote = str(entry.get("remote") or "")
+    # Stable identity for launch/cancel checks: entry-N ids are reusable, so
+    # the local/remote pair is what actually identifies this sync's target.
+    ident_local = orig_local
+    ident_remote = orig_remote
     pending_resolve = None
     if not dry_run:
         # Resolve without creating: remote folder creation happens later in
@@ -1201,7 +1200,7 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
             lock.release()
             log_line("[engine] auto sync skipped: %s was paused" % entry_id)
             return 0, {"ok": True, "skipped": True}
-        if pending_resolve is not None and _entry_destination_now(entry_id) != (orig_local, orig_remote):
+        if _entry_guard_now(entry_id, ident_local, ident_remote) == "gone":
             lock.release()
             log_line("[engine] sync dropped: folder config changed during remote resolution")
             return 2, {"ok": False, "error": "sync request dropped: folder config changed"}
@@ -1216,6 +1215,8 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
         lock.release()
         log_line("[engine] sync dropped: folder config changed during remote resolution")
         return 2, {"ok": False, "error": "sync request dropped: folder config changed"}
+    if pending_resolve is not None:
+        ident_remote = pending_resolve[0]
 
     initialized = effective_initialized(entry, state)
     if not resync and not initialized:
@@ -1254,10 +1255,10 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
         lock.release()
         log_line("[engine] auto sync skipped: %s was paused" % entry_id)
         return 0, {"ok": True, "skipped": True}
-    if not _entry_exists_now(entry_id):
+    if _entry_guard_now(entry_id, ident_local, ident_remote) == "gone":
         lock.release()
-        log_line("[engine] sync dropped: %s was removed" % entry_id)
-        return 2, {"ok": False, "error": "sync request dropped: folder was removed"}
+        log_line("[engine] sync dropped: %s was removed or changed" % entry_id)
+        return 2, {"ok": False, "error": "sync request dropped: folder was removed or changed"}
 
     started = time.time()
     state.update(
@@ -1318,9 +1319,9 @@ def run_bisync(resync: bool, force: bool, dry_run: bool, mode: str, enable: bool
                 break
             if time.time() - last_enabled_check > 5:
                 last_enabled_check = time.time()
-                if not _entry_exists_now(entry_id):
+                if _entry_guard_now(entry_id, ident_local, ident_remote) == "gone":
                     entry_removed = True
-                    log_line("[engine] sync stopped: %s was removed" % entry_id)
+                    log_line("[engine] sync stopped: %s was removed or changed" % entry_id)
                     try:
                         proc.terminate()
                     except OSError:
